@@ -5,6 +5,10 @@ import { COLORS } from './engine/game';
 import { HostSession, GuestSession, localPlayerId, randomCode, savedHostGame, forgetHostGame, type Session } from './net/session';
 import { Game } from './ui/Game';
 import { Rules, RealLife } from './ui/Panels';
+import { applyAppearance, AppearancePicker } from './ui/theme';
+import { Glyph } from './ui/icons';
+
+applyAppearance();
 
 const read = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const write = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
@@ -40,7 +44,7 @@ function Home({ onStart }: { onStart: (s: Session) => void }) {
   return (
     <div class="home">
       <section class="hero">
-        <h1>🧭 L'Échappée</h1>
+        <h1><Glyph name="boussole" size={40} class="brand-mark" /> L'Échappée</h1>
         <p class="lead">Le jeu de plateau en ligne pour apprendre à sortir de la course au salaire. Achetez des biens locatifs, des entreprises et des actions jusqu'à ce que vos revenus passifs paient votre vie. Puis partez au Grand Large réaliser votre projet.</p>
       </section>
 
@@ -98,6 +102,7 @@ function Home({ onStart }: { onStart: (s: Session) => void }) {
         <button class="ghost" onClick={() => setModal('rules')}>Lire les règles</button>
         <button class="ghost" onClick={() => setModal('life')}>Simulateur « Ma vraie vie »</button>
       </div>
+      <div class="card home-appearance"><AppearancePicker /></div>
       {modal === 'rules' && <Rules onClose={() => setModal(null)} />}
       {modal === 'life' && <RealLife onClose={() => setModal(null)} />}
     </div>

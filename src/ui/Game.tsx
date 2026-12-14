@@ -8,6 +8,8 @@ import { ActionPanel } from './ActionPanel';
 import { Sheet, Market } from './Sheet';
 import { Players, Journal, Chat, EndScreen, Rules, RealLife, DreamPicker } from './Panels';
 import { useNow, useSession, rate } from './hooks';
+import { Glyph, PHASE_GLYPH } from './icons';
+import { AppearancePicker } from './theme';
 import { Summary, PlayersRail, JournalMini, MobileHud, BottomNav, Icon, type View } from './Hud';
 
 export function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
@@ -93,13 +95,13 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   return (
     <div class={`app v-${view} ${inGame ? 'in-game' : ''}`}>
       <header class="topbar">
-        <span class="brand">🧭 <span class="hide-sm">L'Échappée</span></span>
+        <span class="brand"><Glyph name="boussole" size={26} class="brand-mark" /> <span class="hide-sm">L'Échappée</span></span>
         {inGame && <span class="turn"><b>{turnLabel(s.month)}</b> <span class="muted">· {s.month}/{s.settings.maxMonths}</span></span>}
-        {inGame && <span class="pill eco hide-mobile" title={eco.text}>{eco.icon} {eco.label} · crédit {rate(s.economy.mortgageRate)}{s.economy.hint ? ' · 📰' : ''}</span>}
+        {inGame && <span class="pill eco hide-mobile" title={eco.text}><Glyph name={PHASE_GLYPH[s.economy.phase]} size={16} /> {eco.label} · crédit {rate(s.economy.mortgageRate)}{s.economy.hint ? ' · indicateurs' : ''}</span>}
         <Timer s={s} />
         <span class="spacer" />
         {!online && <span class="pill bad" title={session.statusText}>🟠 <span class="hide-sm">{session.statusText}</span></span>}
-        <button class="hide-mobile" onClick={copy} title="Copier le lien d'invitation">🔗 Inviter · <b>{session.code}</b></button>
+        <button class="hide-mobile invite" onClick={copy} title="Copier le lien d'invitation"><Glyph name="lien" size={16} /> Inviter · <b>{session.code}</b></button>
         <div class="menu-wrap">
           <button class="icon-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
@@ -108,12 +110,13 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
             <>
               <div class="menu-back" onClick={() => setMenu(false)} />
               <div class="menu" role="menu">
-                {inGame && <div class="menu-info only-mobile">{eco.icon} <b>{eco.label}</b> · crédit immo {rate(s.economy.mortgageRate)}</div>}
-                <button role="menuitem" onClick={copy}>🔗 Copier le lien d'invitation ({session.code})</button>
-                {inGame && <button role="menuitem" onClick={() => setView('journal')}>📜 Journal de la partie</button>}
-                <button role="menuitem" onClick={() => { setMenu(false); setModal('rules'); }}>📖 Règles du jeu</button>
-                <button role="menuitem" onClick={() => { setMenu(false); setModal('life'); }}>🧮 Ma vraie vie</button>
+                {inGame && <div class="menu-info only-mobile"><b>{eco.label}</b> · crédit immo {rate(s.economy.mortgageRate)}</div>}
+                <button role="menuitem" onClick={copy}>Copier le lien d'invitation ({session.code})</button>
+                {inGame && <button role="menuitem" onClick={() => setView('journal')}>Journal de la partie</button>}
+                <button role="menuitem" onClick={() => { setMenu(false); setModal('rules'); }}>Règles du jeu</button>
+                <button role="menuitem" onClick={() => { setMenu(false); setModal('life'); }}>Simulateur « Ma vraie vie »</button>
                 <div class="menu-info">{online ? '🟢' : '🟠'} {session.isHost ? 'Vous êtes l\'hôte : gardez cet onglet ouvert' : session.statusText}</div>
+                <AppearancePicker />
                 <button role="menuitem" class="danger" onClick={leave}>Quitter la partie</button>
               </div>
             </>
@@ -133,10 +136,10 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
             </aside>
 
             <main class="stage">
-              {s.economy.hint && <div class="card small hint">📰 <b>Indicateurs avancés :</b> {s.economy.hint}</div>}
+              {s.economy.hint && <div class="card small hint"><b>Indicateurs avancés :</b> {s.economy.hint}</div>}
               <Board s={s} me={me} />
               {s.phase === 'playing' && (
-                <div class={`dock ${dockMin ? 'min' : ''}`}>
+                <div class={`dock paper ${dockMin ? 'min' : ''}`}>
                   <button class="dock-handle only-mobile" onClick={() => setDockMin(!dockMin)} aria-label={dockMin ? 'Agrandir le panneau d\'action' : 'Réduire le panneau d\'action'}><span /></button>
                   <ActionPanel s={s} me={me} act={act} />
                 </div>
@@ -168,7 +171,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
                   {view === 'chat' && <Chat msgs={session.chat} me={me} send={(t) => session.sendChat(t)} />}
                 </div>
               </section>
-              {iWait && <button class="turn-pill only-mobile" onClick={() => setView('plateau')}>🎲 À vous de jouer →</button>}
+              {iWait && <button class="turn-pill only-mobile" onClick={() => setView('plateau')}>À vous de jouer →</button>}
             </>
           )}
 
@@ -189,7 +192,7 @@ function Timer({ s }: { s: GameState }) {
   const now = useNow(500);
   if (!s.deadline || s.phase !== 'playing') return null;
   const left = Math.max(0, Math.ceil((s.deadline - now) / 1000));
-  return <span class={`pill timer ${left <= 10 ? 'low' : ''}`}>⏱ {left} s</span>;
+  return <span class={`pill timer ${left <= 10 ? 'low' : ''}`}><Glyph name="chrono" size={15} /> {left} s</span>;
 }
 
 const DURATIONS = [
