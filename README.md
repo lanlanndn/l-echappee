@@ -33,6 +33,11 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
 2. Envoyez le lien d'invitation (ou le code à 5 lettres) à vos amis.
 3. Ajoutez des robots si vous êtes moins de 4, choisissez vos projets de vie, puis lancez la partie.
 
+**L'écran de jeu** fonctionne sur ordinateur, tablette et smartphone :
+- **Sur ordinateur**, le plateau est au centre et l'action du tour est posée juste dessous. À gauche, vous voyez les joueurs, le journal et le chat. À droite, votre situation : la jauge de liberté, quatre chiffres clés et le résumé du mois. La fiche détaillée, la bourse, les joueurs, le journal et le chat s'ouvrent dans un panneau latéral, que vous fermez avec `Échap`.
+- **Sur smartphone**, les onglets sont en bas de l'écran. L'action du tour s'affiche dans un tiroir : il s'ouvre quand c'est à vous de jouer et se réduit sinon. Depuis un autre onglet, un bouton « À vous de jouer » vous ramène au plateau.
+- **Le menu ⋯** donne accès au lien d'invitation, au journal, aux règles, au simulateur « Ma vraie vie » et au bouton pour quitter.
+
 **Conseils pour l'hôte :**
 - Gardez l'onglet du jeu **ouvert et visible** pendant la partie. Un onglet en arrière-plan est ralenti par le navigateur.
 - Si vous rechargez la page ou fermez l'onglet, cliquez sur « Reprendre la partie » : elle est sauvegardée dans votre navigateur.

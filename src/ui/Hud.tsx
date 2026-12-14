@@ -1,0 +1,161 @@
+import type { GameState, Player } from '../engine/types';
+import { computeSheet, fmt } from '../engine/finance';
+import { DREAMS } from '../engine/data/board';
+import { playerById, turnLabel } from '../engine/game';
+import { pct } from './hooks';
+
+export type View = 'plateau' | 'fiche' | 'bourse' | 'joueurs' | 'journal' | 'chat';
+
+const initial = (name: string) => name.slice(0, 1).toUpperCase() + (name.match(/\d+$/)?.[0] ?? '');
+
+/** Pourcentage d'avancement d'un joueur : liberté sur le Manège, objectif de rente sur le Grand Large. */
+export function progress(s: GameState, p: Player) {
+  if (p.ring === 'large') return Math.max(0, (p.largeIncome - p.largeStartIncome) / s.settings.largeGoal);
+  return computeSheet(p, s).ratio;
+}
+
+/** Résumé de la situation du joueur (colonne de droite sur ordinateur). */
+export function Summary({ s, p, onOpen }: { s: GameState; p: Player; onOpen: (v: View) => void }) {
+  const sh = computeSheet(p, s);
+  const dream = DREAMS.find((d) => d.id === p.dreamId);
+  const large = p.ring === 'large';
+  const ratio = progress(s, p);
+  const maxBar = Math.max(sh.totalIncome, sh.totalExpenses, 1);
+  return (
+    <div class="col summary">
+      <div class="card col tight">
+        <div class="row nowrap">
+          <h3 class="spacer">{large ? 'Objectif Grand Large' : 'Ma liberté financière'}</h3>
+          <span class="big-num">{pct(Math.min(1, ratio))}</span>
+        </div>
+        <div class="meter"><div style={{ width: `${Math.min(100, ratio * 100)}%` }} /></div>
+        {large ? (
+          <p class="small muted">Rente <b class="num">{fmt(p.largeIncome)}</b> · objectif <b class="num">{fmt(p.largeStartIncome + s.settings.largeGoal)}</b> par mois</p>
+        ) : (
+          <p class="small muted">Revenu passif <b class="num">{fmt(sh.passiveNet)}</b> sur <b class="num">{fmt(sh.lifeExpenses)}</b> de dépenses</p>
+        )}
+        {dream && <p class="tiny">Projet de vie : {dream.icon} {dream.name}</p>}
+      </div>
+
+      <div class="kpis">
+        <div><span>Trésorerie</span><b>{fmt(p.cash)}</b></div>
+        {large ? (
+          <div><span>Rente mensuelle</span><b class="good">{fmt(p.largeIncome)}</b></div>
+        ) : (
+          <div><span>Flux mensuel</span><b class={sh.cashflow >= 0 ? 'good' : 'bad'}>{sh.cashflow > 0 ? '+' : ''}{fmt(sh.cashflow)}</b></div>
+        )}
+        <div><span>Patrimoine net</span><b class={sh.netWorth < 0 ? 'bad' : ''}>{fmt(sh.netWorth)}</b></div>
+        <div><span>Endettement</span><b class={sh.debtRatio > 0.35 ? 'bad' : ''}>{pct(sh.debtRatio)}</b></div>
+      </div>
+
+      {!large && (
+        <div class="card col tight">
+          <span class="label">Mon mois</span>
+          <div class="bar-row"><span>Revenus</span><div><i style={{ width: `${(sh.totalIncome / maxBar) * 100}%`, background: 'var(--good)' }} /></div><b class="num">{fmt(sh.totalIncome)}</b></div>
+          <div class="bar-row"><span>Dépenses</span><div><i style={{ width: `${(sh.totalExpenses / maxBar) * 100}%`, background: 'var(--warn)' }} /></div><b class="num">{fmt(sh.totalExpenses)}</b></div>
+          <p class="small muted">{sh.assets.length ? `Actifs : ${sh.assets.map((a) => a.label).slice(0, 3).join(', ')}${sh.assets.length > 3 ? '…' : ''}` : 'Aucun actif pour l\'instant.'}</p>
+        </div>
+      )}
+
+      <div class="row nowrap">
+        <button class="dark grow" onClick={() => onOpen('fiche')}>Fiche détaillée</button>
+        <button class="grow" onClick={() => onOpen('bourse')}>Bourse</button>
+      </div>
+    </div>
+  );
+}
+
+/** Liste compacte des joueurs, triée dans l'ordre du tour. */
+export function PlayersRail({ s, me, onView }: { s: GameState; me: string; onView: (id: string) => void }) {
+  const cur = s.order[s.current];
+  return (
+    <div class="card col tight">
+      <span class="label">Joueurs</span>
+      {s.order.map((id) => {
+        const p = playerById(s, id)!;
+        const r = progress(s, p);
+        return (
+          <button class={`rail-player ${id === cur ? 'current' : ''}`} onClick={() => onView(id)} title={`Voir la fiche de ${p.name}`}>
+            <span class="row nowrap">
+              <span class="avatar" style={{ background: p.color }}>{initial(p.name)}</span>
+              <span class="spacer ellipsis">{p.name}{p.id === me ? ' (vous)' : ''}</span>
+              <span class="tiny">{p.eliminated ? 'faillite' : p.ring === 'large' ? '🌊' : ''} {pct(Math.min(1, r))}</span>
+            </span>
+            <span class="meter thin"><span style={{ width: `${Math.min(100, r * 100)}%` }} /></span>
+          </button>
+        );
+      })}
+      <span class="tiny">% = liberté financière (ou objectif sur le Grand Large)</span>
+    </div>
+  );
+}
+
+/** Les trois derniers événements du journal. */
+export function JournalMini({ s, onAll }: { s: GameState; onAll: () => void }) {
+  const items = s.log.slice(-3).reverse();
+  return (
+    <div class="card col tight">
+      <div class="row nowrap"><span class="label spacer">Journal</span><button class="link" onClick={onAll}>Tout voir</button></div>
+      {items.map((l) => {
+        const p = l.p ? playerById(s, l.p) : undefined;
+        return <div class={`mini-log ${l.tone ?? ''}`} style={p ? { borderLeftColor: p.color } : undefined}><span class="tiny">{l.m > 0 ? turnLabel(l.m) : 'Salon'} · </span>{l.t}</div>;
+      })}
+    </div>
+  );
+}
+
+/** Bandeau compact sous le plateau, sur smartphone. */
+export function MobileHud({ s, p, onOpen }: { s: GameState; p: Player | undefined; onOpen: (v: View) => void }) {
+  const sh = p ? computeSheet(p, s) : null;
+  return (
+    <div class="col only-mobile">
+      {p && sh && (
+        <button class="kpis three" onClick={() => onOpen('fiche')} aria-label="Ouvrir ma fiche">
+          <div><span>Trésorerie</span><b>{fmt(p.cash)}</b></div>
+          {p.ring === 'large'
+            ? <div><span>Rente</span><b class="good">{fmt(p.largeIncome)}</b></div>
+            : <div><span>Flux / mois</span><b class={sh.cashflow >= 0 ? 'good' : 'bad'}>{sh.cashflow > 0 ? '+' : ''}{fmt(sh.cashflow)}</b></div>}
+          <div><span>{p.ring === 'large' ? 'Objectif' : 'Liberté'}</span><b>{pct(Math.min(1, progress(s, p)))}</b></div>
+        </button>
+      )}
+      <div class="chips">
+        {s.order.map((id) => {
+          const q = playerById(s, id)!;
+          return (
+            <button class={`chip ${id === s.order[s.current] ? 'current' : ''}`} onClick={() => onOpen('joueurs')}>
+              <span class="avatar sm" style={{ background: q.color }}>{initial(q.name)}</span>{pct(Math.min(1, progress(s, q)))}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const ICONS: Record<string, string> = {
+  plateau: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8',
+  fiche: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3',
+  bourse: 'M3 17l6-6 4 4 8-8M15 7h6v6',
+  joueurs: 'M9 11a3 3 0 1 0 0-6a3 3 0 1 0 0 6M3 20c0-3 3-5 6-5s6 2 6 5M17 11a2.5 2.5 0 1 0 0-5M18 15c2 .5 3 2 3 5',
+  chat: 'M4 5h16v11H9l-5 4z',
+};
+
+export const Icon = ({ name, size = 22 }: { name: string; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>
+);
+
+/** Barre d'onglets en bas de l'écran, sur smartphone. */
+export function BottomNav({ view, setView, badges }: { view: View; setView: (v: View) => void; badges: Partial<Record<View, number>> }) {
+  const tabs: [View, string][] = [['plateau', 'Plateau'], ['fiche', 'Ma fiche'], ['bourse', 'Bourse'], ['joueurs', 'Joueurs'], ['chat', 'Chat']];
+  return (
+    <nav class="bottomnav only-mobile" aria-label="Navigation">
+      {tabs.map(([k, l]) => (
+        <button class={view === k || (k === 'plateau' && view === 'journal') ? 'on' : ''} aria-current={view === k ? 'page' : undefined} onClick={() => setView(k)}>
+          <Icon name={k} />
+          {l}
+          {!!badges[k] && <span class="badge">{badges[k]}</span>}
+        </button>
+      ))}
+    </nav>
+  );
+}

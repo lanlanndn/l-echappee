@@ -1,29 +1,38 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Action, GameState } from '../engine/types';
 import type { Session } from '../net/session';
-import { playerById, turnLabel, COLORS } from '../engine/game';
+import { playerById, turnLabel, waitingFor, COLORS } from '../engine/game';
 import { PHASES } from '../engine/economy';
 import { Board } from './Board';
 import { ActionPanel } from './ActionPanel';
 import { Sheet, Market } from './Sheet';
 import { Players, Journal, Chat, EndScreen, Rules, RealLife, DreamPicker } from './Panels';
-import { useNow, useSession } from './hooks';
-
-type Tab = 'fiche' | 'bourse' | 'joueurs' | 'journal' | 'chat';
+import { useNow, useSession, rate } from './hooks';
+import { Summary, PlayersRail, JournalMini, MobileHud, BottomNav, Icon, type View } from './Hud';
 
 export function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
   useSession(session);
   if (import.meta.env.DEV) (window as unknown as { __session: Session }).__session = session;
   const s = session.state;
   const me = session.pid;
-  const [tab, setTab] = useState<Tab>('fiche');
+  const [view, setViewRaw] = useState<View>('plateau');
   const [viewing, setViewing] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [toast, setToast] = useState<GameState['toast']>(null);
   const [modal, setModal] = useState<'rules' | 'life' | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [dockMin, setDockMin] = useState(false);
   const [endClosed, setEndClosed] = useState(false);
   const [unread, setUnread] = useState(0);
   const [seenChat, setSeenChat] = useState(0);
+
+  const setView = (v: View) => {
+    if (v !== 'fiche') setViewing(null);
+    setViewRaw(v);
+    setMenu(false);
+    window.scrollTo(0, 0);
+  };
+  const viewPlayer = (id: string) => { setViewing(id === me ? null : id); setViewRaw('fiche'); };
 
   useEffect(() => {
     if (!s?.toast) return;
@@ -33,9 +42,19 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   }, [s?.toast?.id]);
 
   useEffect(() => {
-    if (tab === 'chat') { setSeenChat(session.chat.length); setUnread(0); }
+    if (view === 'chat') { setSeenChat(session.chat.length); setUnread(0); }
     else setUnread(Math.max(0, session.chat.length - seenChat));
-  }, [session.chat.length, tab]);
+  }, [session.chat.length, view]);
+
+  // Sur smartphone, le tiroir d'action s'ouvre quand c'est à moi d'agir et se réduit sinon.
+  const iWait = !!s && s.phase === 'playing' && waitingFor(s).includes(me);
+  useEffect(() => { setDockMin(!iWait); }, [iWait, s?.pending.kind]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenu(false); if (view !== 'plateau') setView('plateau'); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view]);
 
   const act = async (a: Action) => {
     const e = await session.send(a);
@@ -43,7 +62,8 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   };
 
   const link = `${location.origin}${location.pathname}?salle=${session.code}`;
-  const copy = () => navigator.clipboard?.writeText(link).then(() => { setErr(null); setToast({ id: -1, title: 'Lien copié', text: link }); setTimeout(() => setToast(null), 2500); });
+  const copy = () => navigator.clipboard?.writeText(link).then(() => { setErr(null); setMenu(false); setToast({ id: -1, title: 'Lien copié', text: link }); setTimeout(() => setToast(null), 2500); });
+  const leave = () => { setMenu(false); if (confirm(session.isHost ? 'Quitter ? La partie sera sauvegardée sur cet appareil, mais les autres ne pourront plus jouer tant que vous ne revenez pas.' : 'Quitter la partie ?')) onLeave(); };
 
   if (!s) {
     return (
@@ -62,52 +82,98 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   const meP = playerById(s, me);
   const viewP = playerById(s, viewing ?? me) ?? meP;
   const eco = PHASES[s.economy.phase];
+  const inGame = s.phase !== 'lobby';
+  const online = session.status === 'online';
+  const offers = s.offers.filter((o) => o.to === me).length;
+  const titles: Record<View, string> = {
+    plateau: 'Plateau', fiche: viewing && viewing !== me ? `Fiche de ${viewP?.name}` : 'Ma fiche',
+    bourse: 'Bourse', joueurs: 'Joueurs', journal: 'Journal', chat: 'Chat',
+  };
 
   return (
-    <div class="app">
+    <div class={`app v-${view} ${inGame ? 'in-game' : ''}`}>
       <header class="topbar">
-        <span class="brand">🧭 L'Échappée</span>
-        <button class="pill" onClick={copy} title="Copier le lien d'invitation">Salle <b>{session.code}</b> · 🔗 inviter</button>
-        {s.phase !== 'lobby' && <span class="pill">{turnLabel(s.month)} / {s.settings.maxMonths} trimestres</span>}
-        {s.phase !== 'lobby' && <span class="pill" title={eco.text}>{eco.icon} {eco.label}{s.economy.hint ? ' · 📰' : ''}</span>}
+        <span class="brand">🧭 <span class="hide-sm">L'Échappée</span></span>
+        {inGame && <span class="turn"><b>{turnLabel(s.month)}</b> <span class="muted">· {s.month}/{s.settings.maxMonths}</span></span>}
+        {inGame && <span class="pill eco hide-mobile" title={eco.text}>{eco.icon} {eco.label} · crédit {rate(s.economy.mortgageRate)}{s.economy.hint ? ' · 📰' : ''}</span>}
         <Timer s={s} />
         <span class="spacer" />
-        <span class={`pill ${session.status === 'online' ? '' : 'bad'}`}>{session.status === 'online' ? '🟢' : '🟠'} {session.isHost ? 'Hôte' : session.statusText}</span>
-        <button class="ghost sm" onClick={() => setModal('rules')}>Règles</button>
-        <button class="ghost sm" onClick={() => setModal('life')}>Ma vraie vie</button>
-        <button class="ghost sm" onClick={() => { if (confirm(session.isHost ? 'Quitter ? La partie sera sauvegardée sur cet appareil, mais les autres ne pourront plus jouer tant que vous ne revenez pas.' : 'Quitter la partie ?')) onLeave(); }}>Quitter</button>
+        {!online && <span class="pill bad" title={session.statusText}>🟠 <span class="hide-sm">{session.statusText}</span></span>}
+        <button class="hide-mobile" onClick={copy} title="Copier le lien d'invitation">🔗 Inviter · <b>{session.code}</b></button>
+        <div class="menu-wrap">
+          <button class="icon-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+          </button>
+          {menu && (
+            <>
+              <div class="menu-back" onClick={() => setMenu(false)} />
+              <div class="menu" role="menu">
+                {inGame && <div class="menu-info only-mobile">{eco.icon} <b>{eco.label}</b> · crédit immo {rate(s.economy.mortgageRate)}</div>}
+                <button role="menuitem" onClick={copy}>🔗 Copier le lien d'invitation ({session.code})</button>
+                {inGame && <button role="menuitem" onClick={() => setView('journal')}>📜 Journal de la partie</button>}
+                <button role="menuitem" onClick={() => { setMenu(false); setModal('rules'); }}>📖 Règles du jeu</button>
+                <button role="menuitem" onClick={() => { setMenu(false); setModal('life'); }}>🧮 Ma vraie vie</button>
+                <div class="menu-info">{online ? '🟢' : '🟠'} {session.isHost ? 'Vous êtes l\'hôte : gardez cet onglet ouvert' : session.statusText}</div>
+                <button role="menuitem" class="danger" onClick={leave}>Quitter la partie</button>
+              </div>
+            </>
+          )}
+        </div>
       </header>
 
-      {s.phase === 'lobby' ? (
+      {!inGame ? (
         <Lobby s={s} session={session} act={act} link={link} copy={copy} />
       ) : (
-        <div class="main">
-          <div class="left">
-            {s.economy.hint && <div class="card small">📰 <b>Indicateurs avancés :</b> {s.economy.hint}</div>}
-            {s.phase === 'playing' && <ActionPanel s={s} me={me} act={act} />}
-            <Board s={s} me={me} />
-          </div>
-          <div class="right">
-            <div class="tabs">
-              {([['fiche', viewing && viewing !== me ? `Fiche de ${viewP?.name}` : 'Ma fiche'], ['bourse', 'Bourse'], ['joueurs', 'Joueurs'], ['journal', 'Journal'], ['chat', `Chat${unread ? ` (${unread})` : ''}`]] as [Tab, string][]).map(([k, l]) => (
-                <button class={`sm ${tab === k ? 'on' : ''}`} onClick={() => { setTab(k); if (k === 'fiche' && tab === 'fiche') setViewing(null); }}>{l}</button>
-              ))}
-            </div>
-            <div class="panel">
-              {tab === 'fiche' && viewP && (
-                <>
-                  {viewing && viewing !== me && <button class="sm ghost" onClick={() => setViewing(null)}>← Revenir à ma fiche</button>}
-                  <Sheet s={s} p={viewP} editable={viewP.id === me && !viewP.eliminated && s.phase === 'playing'} act={act} />
-                </>
+        <>
+          <div class="layout">
+            <aside class="rail">
+              <PlayersRail s={s} me={me} onView={viewPlayer} />
+              <JournalMini s={s} onAll={() => setView('journal')} />
+              <button class="chat-btn" onClick={() => setView('chat')}><Icon name="chat" size={18} /> Chat{unread > 0 && <span class="badge">{unread}</span>}</button>
+            </aside>
+
+            <main class="stage">
+              {s.economy.hint && <div class="card small hint">📰 <b>Indicateurs avancés :</b> {s.economy.hint}</div>}
+              <Board s={s} me={me} />
+              {s.phase === 'playing' && (
+                <div class={`dock ${dockMin ? 'min' : ''}`}>
+                  <button class="dock-handle only-mobile" onClick={() => setDockMin(!dockMin)} aria-label={dockMin ? 'Agrandir le panneau d\'action' : 'Réduire le panneau d\'action'}><span /></button>
+                  <ActionPanel s={s} me={me} act={act} />
+                </div>
               )}
-              {tab === 'fiche' && !viewP && <p class="muted">Vous regardez la partie en spectateur.</p>}
-              {tab === 'bourse' && <Market s={s} p={meP} act={act} />}
-              {tab === 'joueurs' && <Players s={s} me={me} act={act} onView={(id) => { setViewing(id); setTab('fiche'); }} />}
-              {tab === 'journal' && <Journal s={s} />}
-              {tab === 'chat' && <Chat msgs={session.chat} me={me} send={(t) => session.sendChat(t)} />}
-            </div>
+              <MobileHud s={s} p={meP} onOpen={setView} />
+              <div class="only-mobile"><JournalMini s={s} onAll={() => setView('journal')} /></div>
+            </main>
+
+            <aside class="side">
+              {meP ? <Summary s={s} p={meP} onOpen={setView} /> : <p class="muted">Vous regardez la partie en spectateur.</p>}
+            </aside>
           </div>
-        </div>
+
+          {view !== 'plateau' && (
+            <>
+              <div class="drawer-back hide-mobile" onClick={() => setView('plateau')} />
+              <section class="drawer" aria-label={titles[view]}>
+                <div class="drawer-head">
+                  {view === 'fiche' && viewing && viewing !== me && <button class="sm ghost" onClick={() => setViewing(null)}>← Ma fiche</button>}
+                  <h2 class="spacer">{titles[view]}</h2>
+                  <button class="icon-btn hide-mobile" aria-label="Fermer" onClick={() => setView('plateau')}>✕</button>
+                </div>
+                <div class="drawer-body">
+                  {view === 'fiche' && viewP && <Sheet s={s} p={viewP} editable={viewP.id === me && !viewP.eliminated && s.phase === 'playing'} act={act} />}
+                  {view === 'fiche' && !viewP && <p class="muted">Vous regardez la partie en spectateur.</p>}
+                  {view === 'bourse' && <Market s={s} p={meP} act={act} />}
+                  {view === 'joueurs' && <Players s={s} me={me} act={act} onView={viewPlayer} />}
+                  {view === 'journal' && <Journal s={s} />}
+                  {view === 'chat' && <Chat msgs={session.chat} me={me} send={(t) => session.sendChat(t)} />}
+                </div>
+              </section>
+              {iWait && <button class="turn-pill only-mobile" onClick={() => setView('plateau')}>🎲 À vous de jouer →</button>}
+            </>
+          )}
+
+          <BottomNav view={view} setView={setView} badges={{ chat: unread, joueurs: offers }} />
+        </>
       )}
 
       {toast && <div class="toast"><b>{toast.title}</b>{toast.text}</div>}
