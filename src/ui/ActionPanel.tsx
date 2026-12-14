@@ -2,7 +2,8 @@ import { useState } from 'preact/hooks';
 import type { Action, ApportChoice, GameState, Player } from '../engine/types';
 import { dealById, marketById, choiceById } from '../engine/data/cards';
 import type { DealCard } from '../engine/data/cards';
-import { LARGE, DREAMS, MANEGE, MANEGE_INFO } from '../engine/data/board';
+import { LARGE, DREAMS, MANEGE, MANEGE_INFO, LARGE_EVENT_INFO } from '../engine/data/board';
+import { Glyph, CELL_GLYPH, EVENT_GLYPH, LARGE_COLORS, type GlyphName } from './icons';
 import type { LargeBusiness } from '../engine/data/board';
 import { instrument } from '../engine/data/instruments';
 import { fmt, computeSheet } from '../engine/finance';
@@ -20,15 +21,16 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
   const waitNames = waiting.map((id) => playerById(s, id)?.name).join(', ');
   const iWait = waiting.includes(me);
 
+  const band = actionBand(cur, pd.kind);
   const header = (
-    <div class="row" style={{ marginBottom: 8 }}>
-      <span class="dot" style={{ background: cur.color }} />
-      <b>{mine ? 'À vous de jouer' : `Tour de ${cur.name}`}</b>
-      <span class="tiny">{cur.ring === 'manege' ? MANEGE_INFO[MANEGE[cur.pos]].label : 'Grand Large'}</span>
+    <div class="action-band" style={{ background: band.color }}>
+      <Glyph name={band.glyph} size={17} />
+      <span class="ellipsis">{band.label}</span>
       <span class="spacer" />
-      {!iWait && waiting.length > 0 && <span class="tiny">En attente : {waitNames}</span>}
+      <span class="action-who"><span class="dot" style={{ background: cur.color }} />{mine ? 'À vous de jouer' : `Tour de ${cur.name}`}</span>
     </div>
   );
+  const waitLine = !iWait && waiting.length > 0 && <p class="tiny wait-line">En attente : {waitNames}</p>;
 
   let body: preact.JSX.Element | null = null;
   switch (pd.kind) {
@@ -41,7 +43,7 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
             : 'Votre rente du trimestre est versée. Lancez les dés sur le Grand Large.'}</p>
           <div class="row">
             {options.map((n) => (
-              <button class="primary big" onClick={() => act({ type: 'roll', dice: n })}>🎲 Lancer {n} dé{n > 1 ? 's' : ''}</button>
+              <button class="primary big" onClick={() => act({ type: 'roll', dice: n })}>Lancer {n} dé{n > 1 ? 's' : ''}</button>
             ))}
           </div>
           {cur.charityTurns > 0 && <p class="tiny">Grâce à votre don, vous pouvez lancer 2 dés ({cur.charityTurns} tour{cur.charityTurns > 1 ? 's' : ''} restant{cur.charityTurns > 1 ? 's' : ''}).</p>}
@@ -152,7 +154,22 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
       break;
   }
 
-  return <div class={`card action ${iWait ? '' : 'waiting'}`}>{header}{body}</div>;
+  return <div class={`card action ${iWait ? '' : 'waiting'}`}>{header}<div class="action-body">{waitLine}{body}</div></div>;
+}
+
+/** Bandeau de la carte d'action : la couleur et le pictogramme de la case où se trouve le joueur actif. */
+function actionBand(cur: Player, kind: GameState['pending']['kind']): { color: string; glyph: GlyphName; label: string } {
+  if (kind === 'roll' || kind === 'end') {
+    return { color: 'var(--accent)', glyph: 'de', label: cur.ring === 'manege' ? 'Le Manège' : 'Le Grand Large' };
+  }
+  if (cur.ring === 'manege') {
+    const cell = MANEGE[cur.pos];
+    return { color: MANEGE_INFO[cell].color, glyph: CELL_GLYPH[cell], label: MANEGE_INFO[cell].label };
+  }
+  const cell = LARGE[cur.pos];
+  if (cell.kind === 'business') return { color: LARGE_COLORS.business, glyph: 'entreprise', label: 'Affaire du Grand Large' };
+  if (cell.kind === 'dream') return { color: LARGE_COLORS.dream, glyph: 'etoile', label: 'Projet de vie' };
+  return { color: cell.kind === 'don' ? LARGE_COLORS.don : LARGE_COLORS.event, glyph: EVENT_GLYPH[cell.kind], label: LARGE_EVENT_INFO[cell.kind].label };
 }
 
 export function DealSummary({ card, s }: { card: DealCard; s: GameState }) {

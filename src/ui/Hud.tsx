@@ -3,6 +3,7 @@ import { computeSheet, fmt } from '../engine/finance';
 import { DREAMS } from '../engine/data/board';
 import { playerById, turnLabel } from '../engine/game';
 import { pct } from './hooks';
+import { Glyph } from './icons';
 
 export type View = 'plateau' | 'fiche' | 'bourse' | 'joueurs' | 'journal' | 'chat';
 
@@ -23,18 +24,21 @@ export function Summary({ s, p, onOpen }: { s: GameState; p: Player; onOpen: (v:
   const maxBar = Math.max(sh.totalIncome, sh.totalExpenses, 1);
   return (
     <div class="col summary">
-      <div class="card col tight">
-        <div class="row nowrap">
-          <h3 class="spacer">{large ? 'Objectif Grand Large' : 'Ma liberté financière'}</h3>
+      <div class="card col tight paper freedom">
+        <span class="label">{large ? 'Objectif Grand Large' : 'Ma liberté financière'}</span>
+        <div class="gauge" role="img" aria-label={`${pct(Math.min(1, ratio))} atteint`}>
+          <svg viewBox="0 0 220 120" aria-hidden="true">
+            <path d="M 20 110 A 90 90 0 0 1 200 110" fill="none" stroke="var(--surface-2)" stroke-width="16" stroke-linecap="round" pathLength={100} />
+            {ratio > 0.005 && <path d="M 20 110 A 90 90 0 0 1 200 110" fill="none" stroke="var(--good)" stroke-width="16" stroke-linecap="round" pathLength={100} stroke-dasharray={`${Math.min(100, ratio * 100)} 100`} />}
+          </svg>
           <span class="big-num">{pct(Math.min(1, ratio))}</span>
         </div>
-        <div class="meter"><div style={{ width: `${Math.min(100, ratio * 100)}%` }} /></div>
         {large ? (
           <p class="small muted">Rente <b class="num">{fmt(p.largeIncome)}</b> · objectif <b class="num">{fmt(p.largeStartIncome + s.settings.largeGoal)}</b> par mois</p>
         ) : (
           <p class="small muted">Revenu passif <b class="num">{fmt(sh.passiveNet)}</b> sur <b class="num">{fmt(sh.lifeExpenses)}</b> de dépenses</p>
         )}
-        {dream && <p class="tiny">Projet de vie : {dream.icon} {dream.name}</p>}
+        {dream && <p class="dream-line"><Glyph name="etoile" size={16} /><span>Projet de vie : <b>{dream.name}</b> · {fmt(dream.cost)}</span></p>}
       </div>
 
       <div class="kpis">

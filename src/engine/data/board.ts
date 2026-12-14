@@ -11,15 +11,15 @@ export const MANEGE: ManegeCell[] = [
 ];
 
 export const MANEGE_INFO: Record<ManegeCell, { label: string; icon: string; color: string; help: string }> = {
-  deal: { label: 'Opportunité', icon: '💡', color: '#2f9e5b', help: 'Piochez une petite ou une grosse affaire, puis achetez-la ou mettez-la aux enchères.' },
-  market: { label: 'Marché', icon: '📈', color: '#2b6cb0', help: 'Un événement de marché : des acheteurs se présentent, les cours bougent, les lois changent.' },
-  imprevu: { label: 'Imprévu', icon: '💸', color: '#c0392b', help: 'Une dépense obligatoire. La prévoyance réduit les frais de santé.' },
-  vie: { label: 'Vie', icon: '🎲', color: '#8e44ad', help: 'Un événement de vie, souvent avec un choix à faire.' },
-  bebe: { label: 'Bébé', icon: '👶', color: '#e67e22', help: 'Un enfant de plus (3 au maximum) : dépenses en hausse, impôt en baisse (quotient familial).' },
-  chomage: { label: 'Chômage', icon: '📉', color: '#7f8c8d', help: 'Perte d\'emploi : vous touchez l\'ARE (≈ 72 % du net) pendant 6 mois, 9 en récession.' },
-  don: { label: 'Don', icon: '🤝', color: '#16a085', help: 'Donnez 10 % de vos revenus : 66 % vous reviennent en réduction d\'impôt et vous lancez 2 dés pendant 3 tours.' },
-  banque: { label: 'Banque', icon: '🏦', color: '#34495e', help: 'Rendez-vous avec votre conseiller : renégociez vos crédits si les taux ont baissé.' },
-  formation: { label: 'Formation', icon: '🎓', color: '#d4a017', help: 'Investissez en vous-même : +7 % de salaire, le CPF paie une partie.' },
+  deal: { label: 'Opportunité', icon: '💡', color: '#3E8E5E', help: 'Piochez une petite ou une grosse affaire, puis achetez-la ou mettez-la aux enchères.' },
+  market: { label: 'Marché', icon: '📈', color: '#3B6EA8', help: 'Un événement de marché : des acheteurs se présentent, les cours bougent, les lois changent.' },
+  imprevu: { label: 'Imprévu', icon: '💸', color: '#C4573E', help: 'Une dépense obligatoire. La prévoyance réduit les frais de santé.' },
+  vie: { label: 'Vie', icon: '🎲', color: '#C98A1E', help: 'Un événement de vie, souvent avec un choix à faire.' },
+  bebe: { label: 'Bébé', icon: '👶', color: '#C98A1E', help: 'Un enfant de plus (3 au maximum) : dépenses en hausse, impôt en baisse (quotient familial).' },
+  chomage: { label: 'Chômage', icon: '📉', color: '#6B6F76', help: 'Perte d\'emploi : vous touchez l\'ARE (≈ 72 % du net) pendant 6 mois, 9 en récession.' },
+  don: { label: 'Don', icon: '🤝', color: '#6F5B8C', help: 'Donnez 10 % de vos revenus : 66 % vous reviennent en réduction d\'impôt et vous lancez 2 dés pendant 3 tours.' },
+  banque: { label: 'Banque', icon: '🏦', color: '#6F5B8C', help: 'Rendez-vous avec votre conseiller : renégociez vos crédits si les taux ont baissé.' },
+  formation: { label: 'Formation', icon: '🎓', color: '#6F5B8C', help: 'Investissez en vous-même : +7 % de salaire, le CPF paie une partie.' },
 };
 
 export interface LargeBusiness { kind: 'business'; name: string; cost: number; cashflow: number; dice?: number[]; cashWin?: number; icon: string }
