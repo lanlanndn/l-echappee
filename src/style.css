@@ -139,7 +139,7 @@ button.ghost:hover { background: var(--surface-2); }
 button.danger { color: var(--bad); }
 button.sm { padding: 4px 9px; font-size: 0.82rem; border-radius: 8px; }
 
-input, select {
+input, select, textarea {
   font: inherit;
   color: var(--ink);
   background: var(--surface);
@@ -148,7 +148,7 @@ input, select {
   padding: 8px 10px;
   min-width: 0;
 }
-input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input.w-num { width: 110px; }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--ink-2); font-weight: 500; }
 
@@ -422,3 +422,10 @@ table.sheet tr.head td { font-weight: 700; color: var(--ink-2); font-size: 0.78r
 }
 
 .swatch { width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--surface); outline-offset: 2px; }
+
+/* Relais de connexion (TURN) */
+.relay summary { cursor: pointer; list-style-position: inside; }
+.relay textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; font-size: 0.8rem; }
+.relay ol { margin: 0; padding-left: 1.2em; }
+.bad-text { color: var(--bad); }
+.home .relay { max-width: 640px; width: 100%; margin: 16px auto 0; }

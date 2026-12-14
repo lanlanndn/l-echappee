@@ -32,6 +32,7 @@ export interface Session {
   chat: ChatMsg[];
   status: Status;
   statusText: string;
+  linkFailed?: boolean;
   send(action: Action): Promise<string | undefined>;
   sendChat(text: string): void;
   subscribe(fn: () => void): () => void;
@@ -80,12 +81,50 @@ export function forgetHostGame() {
   store.del('echappee-host-code');
 }
 
+// ------------------------------------------------------------------ relais TURN
+
+export interface Relay { urls: string[]; username: string; credential: string }
+
+/** Relais TURN enregistré sur cet appareil (accepte aussi l'ancien format : objet ou tableau RTCIceServer). */
+export function savedRelay(): Relay | null {
+  const raw = store.get('echappee-turn');
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw);
+    const list: RTCIceServer[] = Array.isArray(v) ? v : [v];
+    const urls = list.flatMap((x) => (Array.isArray(x.urls) ? x.urls : [x.urls])).filter((u): u is string => typeof u === 'string' && /^turns?:/.test(u));
+    const first = list.find((x) => x.username) ?? list[0];
+    if (!urls.length || !first?.username) return null;
+    return { urls, username: String(first.username), credential: String(first.credential ?? '') };
+  } catch { return null; }
+}
+
+export function saveRelay(r: Relay | null) {
+  if (!r) { store.del('echappee-turn'); return; }
+  store.set('echappee-turn', JSON.stringify({ urls: r.urls, username: r.username, credential: r.credential }));
+}
+
+/** Le relais voyage dans le lien d'invitation (paramètre « relais »), pour que les invités n'aient rien à régler. */
+export function relayToParam(r: Relay): string {
+  return btoa(unescape(encodeURIComponent(JSON.stringify(r)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function adoptRelayFromUrl() {
+  const u = new URL(location.href);
+  const p = u.searchParams.get('relais');
+  if (!p) return;
+  try {
+    const r = JSON.parse(decodeURIComponent(escape(atob(p.replace(/-/g, '+').replace(/_/g, '/'))))) as Relay;
+    if (Array.isArray(r.urls) && r.urls.every((x) => /^turns?:/.test(x)) && r.username) saveRelay(r);
+  } catch { /* paramètre invalide, ignoré */ }
+  u.searchParams.delete('relais');
+  history.replaceState(null, '', u);
+}
+
 function iceConfig(): RTCConfiguration {
-  const servers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
-  const turn = store.get('echappee-turn');
-  if (turn) {
-    try { servers.push(JSON.parse(turn)); } catch { /* configuration TURN invalide, ignorée */ }
-  }
+  const servers: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  const r = savedRelay();
+  if (r) servers.push({ urls: r.urls, username: r.username, credential: r.credential });
   return { iceServers: servers };
 }
 
@@ -275,6 +314,8 @@ export class GuestSession extends Base {
   private reqId = 0;
   private pendingReq = new Map<number, (e?: string) => void>();
   private attempts = 0;
+  /** Vrai quand la salle répond mais que la liaison directe n'aboutit pas (réseau qui bloque WebRTC). */
+  linkFailed = false;
 
   constructor(code: string, pid: string, private name: string, private color: string) {
     super(code, pid);
@@ -304,10 +345,20 @@ export class GuestSession extends Base {
     this.conn?.close();
     const c = this.peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' });
     this.conn = c;
-    const timeout = setTimeout(() => { if (!c.open) { c.close(); this.retry(); } }, 10000);
+    const timeout = setTimeout(() => {
+      if (c.open) return;
+      this.linkFailed = true;
+      this.setStatus('reconnecting', savedRelay()
+        ? 'La salle répond, mais la liaison n\'aboutit pas, même avec le relais. Vérifiez ses identifiants. On réessaie…'
+        : 'La salle répond, mais vos deux appareils n\'arrivent pas à se relier directement. Il faut un relais (voir ci-dessous). On réessaie…');
+      if (this.conn === c) this.conn = null; // évite que l'évènement « close » relance une seconde tentative
+      c.close();
+      this.retry();
+    }, 12000);
     c.on('open', () => {
       clearTimeout(timeout);
       this.attempts = 0;
+      this.linkFailed = false;
       c.send({ t: 'hello', v: PROTOCOL, pid: this.pid, name: this.name, color: this.color } satisfies ToHost);
       this.setStatus('online', 'Connecté');
     });

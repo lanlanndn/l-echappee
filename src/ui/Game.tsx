@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Action, GameState } from '../engine/types';
-import type { Session } from '../net/session';
+import { savedRelay, relayToParam, type Session } from '../net/session';
+import { RelaySettings } from './Relay';
 import { playerById, seatOf, turnLabel, waitingFor, COLORS } from '../engine/game';
 import { PHASES } from '../engine/economy';
 import { Board } from './Board';
@@ -63,7 +64,8 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
     if (e) { setErr(e); setTimeout(() => setErr(null), 4500); }
   };
 
-  const link = `${location.origin}${location.pathname}?salle=${session.code}`;
+  const relay = savedRelay();
+  const link = `${location.origin}${location.pathname}?salle=${session.code}${relay ? '&relais=' + relayToParam(relay) : ''}`;
   const copy = () => navigator.clipboard?.writeText(link).then(() => { setErr(null); setMenu(false); setToast({ id: -1, title: 'Lien copié', text: link }); setTimeout(() => setToast(null), 2500); });
   const endGame = () => { setMenu(false); if (confirm('Terminer la partie maintenant ? Le joueur le plus avancé gagne, et chacun voit le tableau des scores.')) { setEndClosed(false); act({ type: 'end_game' }); } };
   const leave = () => { setMenu(false); if (session.state?.phase === 'ended' || confirm(session.isHost ? 'Quitter ? La partie sera sauvegardée sur cet appareil, mais les autres ne pourront plus jouer tant que vous ne revenez pas.' : 'Quitter la partie ?')) onLeave(); };
@@ -75,9 +77,10 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
           <h2>Salle {session.code}</h2>
           <p class="muted">{session.statusText}</p>
           {session.status === 'error' && <button onClick={onLeave}>Retour à l'accueil</button>}
-          {session.status !== 'error' && <p class="tiny">Si la salle reste introuvable, vérifiez le code et que l'hôte a bien la page ouverte.</p>}
+          {session.status !== 'error' && !session.linkFailed && <p class="tiny">Si la salle reste introuvable, vérifiez le code et que l'hôte a bien la page ouverte.</p>}
           <div><button class="ghost" onClick={onLeave}>Annuler</button></div>
         </div>
+        {session.linkFailed && <RelaySettings open onSaved={() => location.reload()} />}
       </div>
     );
   }
