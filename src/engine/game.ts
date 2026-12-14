@@ -1,0 +1,1257 @@
+// Moteur de « L'Échappée » : fonction pure applyAction(état, joueur, action) → nouvel état.
+// Seul le navigateur de l'hôte l'exécute ; les invités reçoivent l'état résultant.
+
+import type { Action, ApportChoice, Debt, GameState, Player, Property, Settings } from './types';
+import { die, next, shuffle, pick } from './rng';
+import { initEconomy, stepEconomy, PHASES } from './economy';
+import { PROFESSIONS, professionById } from './data/professions';
+import { MANEGE, LARGE, DREAMS } from './data/board';
+import type { LargeBusiness, LargeDreamCell } from './data/board';
+import { DEALS, MARKET, IMPREVUS, VIE, dealById, marketById, imprevuById, choiceById } from './data/cards';
+import type { DealCard, Effect } from './data/cards';
+import { instrument } from './data/instruments';
+import {
+  computeSheet, debtRatio, isFree, payment, propertyValue, fmt, round,
+  NOTAIRE, PV_IMMO, PFU, PS, LIVRET_CAP, HCSF_MAX, HCSF_DEROGATION, CONSO_RATE, CONSO_MONTHS,
+} from './finance';
+
+export const COLORS = ['#e63946', '#2a9d8f', '#e9c46a', '#6a4c93'];
+export const DEFAULT_SETTINGS: Settings = { maxMonths: 40, turnSeconds: 60, largeGoal: 20000 };
+
+class GameError extends Error {}
+const fail = (msg: string): never => { throw new GameError(msg); };
+
+// ---------------------------------------------------------------- utilitaires
+
+export const playerById = (s: GameState, id: string) => s.players.find((p) => p.id === id);
+export const currentPlayer = (s: GameState) => playerById(s, s.order[s.current])!;
+
+function log(s: GameState, t: string, p?: string, tone?: 'good' | 'bad' | 'info') {
+  s.log.push({ m: s.month, t, p, tone });
+  if (s.log.length > 250) s.log.splice(0, s.log.length - 250);
+}
+
+function toast(s: GameState, title: string, text: string, who?: string) {
+  s.toast = { id: (s.toast?.id ?? 0) + 1, title, text, who };
+}
+
+function draw(s: GameState, key: 'small' | 'big' | 'market' | 'imprevu' | 'vie'): string {
+  if (!s.decks[key] || s.decks[key].length === 0) s.decks[key] = buildDeck(s, key);
+  return s.decks[key].pop()!;
+}
+
+function buildDeck(s: GameState, key: string): string[] {
+  let ids: string[] = [];
+  if (key === 'small' || key === 'big') {
+    for (const d of DEALS.filter((d) => d.size === key)) for (let i = 0; i < (d.copies ?? 1); i++) ids.push(d.id);
+  } else if (key === 'market') ids = MARKET.map((m) => m.id);
+  else if (key === 'imprevu') ids = IMPREVUS.map((m) => m.id);
+  else ids = VIE.map((m) => m.id);
+  return shuffle(s, ids);
+}
+
+const active = (s: GameState) => s.players.filter((p) => !p.eliminated);
+
+function bumpStat(p: Player, label: string, value: number) {
+  if (value > p.stats.bestDealValue) { p.stats.bestDealValue = value; p.stats.bestDeal = label; }
+  if (value < p.stats.worstHitValue) { p.stats.worstHitValue = value; p.stats.worstHit = label; }
+}
+
+// ---------------------------------------------------------------- création
+
+export function createGame(hostId: string, seed: number): GameState {
+  const s: GameState = {
+    v: 1, phase: 'lobby', hostId, settings: { ...DEFAULT_SETTINGS }, rng: seed | 0, players: [], order: [], current: 0, month: 0,
+    pending: { kind: 'roll' }, lastRoll: [], decks: {}, economy: null as never, largeOwners: {}, dreamMarks: {}, offers: [],
+    log: [], history: [], winner: null, winReason: '', deadline: 0, seq: 0, toast: null,
+  };
+  s.economy = initEconomy(s);
+  return s;
+}
+
+function newPlayer(id: string, name: string, color: string, isBot: boolean): Player {
+  return {
+    id, name, color, isBot, connected: true, professionId: '', ring: 'manege', pos: 0, cash: 0, salary: 0, otherIncome: 0,
+    housingRent: 0, lifeCost: 0, extraCost: 0, childCost: 0, children: 0, insurance: false, debts: [], properties: [], holdings: [],
+    livretA: 0, businesses: [], loansGiven: [], unemployedTurns: 0, skipTurns: 0, charityTurns: 0, largeDice: 2, taxCredit: 0,
+    dreamId: null, dreamBought: false, largeStartIncome: 0, largeIncome: 0, eliminated: false, monthsPlayed: 0,
+    stats: { bestDeal: '', bestDealValue: 0, worstHit: '', worstHitValue: 0 },
+  };
+}
+
+function setupProfession(p: Player, profId: string) {
+  const pr = professionById(profId);
+  p.professionId = pr.id;
+  p.salary = pr.salary;
+  p.cash = pr.savings;
+  p.lifeCost = pr.lifeCost;
+  p.childCost = pr.childCost;
+  p.debts = [];
+  if (pr.housing.type === 'loyer') p.housingRent = pr.housing.rent;
+  else p.debts.push({ id: 'rp', label: 'Crédit de la résidence principale', kind: 'immo_rp', balance: pr.housing.balance, payment: pr.housing.payment, annualRate: 0.018 });
+  if (pr.student) p.debts.push({ id: 'etu', label: 'Prêt étudiant', kind: 'etudiant', balance: pr.student.balance, payment: pr.student.payment, annualRate: 0.015 });
+  if (pr.car) p.debts.push({ id: 'auto', label: 'Crédit auto', kind: 'auto', balance: pr.car.balance, payment: pr.car.payment, annualRate: 0.05 });
+  if (pr.conso) p.debts.push({ id: 'conso0', label: 'Crédits à la consommation', kind: 'conso', balance: pr.conso.balance, payment: pr.conso.payment, annualRate: 0.07 });
+}
+
+// ---------------------------------------------------------------- API publique
+
+export interface Result { state: GameState; error?: string }
+
+export function applyAction(state: GameState, actorId: string, action: Action): Result {
+  const s: GameState = structuredClone(state);
+  try {
+    dispatch(s, actorId, action);
+    s.seq++;
+    return { state: s };
+  } catch (e) {
+    if (e instanceof GameError) return { state, error: e.message };
+    throw e;
+  }
+}
+
+/** Joueurs dont le jeu attend une décision. */
+export function waitingFor(s: GameState): string[] {
+  if (s.phase !== 'playing') return [];
+  const pd = s.pending;
+  if (pd.kind === 'auction') return pd.bidders.filter((b) => !(b in pd.bids));
+  if (pd.kind === 'market') return pd.waiting.slice();
+  if (pd.kind === 'deal') return [pd.buyer];
+  return [s.order[s.current]];
+}
+
+/** État envoyé aux invités : sans les pioches ni la graine du hasard. */
+export function publicView(s: GameState): GameState {
+  return { ...s, rng: 0, decks: {} };
+}
+
+// ---------------------------------------------------------------- aiguillage
+
+function dispatch(s: GameState, actorId: string, a: Action) {
+  if (a.type === 'join') return join(s, actorId, a);
+  if (a.type === 'set_connected') {
+    if (actorId !== s.hostId) fail('Réservé à l\'hôte.');
+    const p = playerById(s, a.playerId);
+    if (p) p.connected = a.connected;
+    return;
+  }
+  if (s.phase === 'lobby') return lobbyAction(s, actorId, a);
+  if (s.phase !== 'playing') fail('La partie est terminée.');
+  if (a.type === 'timeout') {
+    if (actorId !== s.hostId) fail('Réservé à l\'hôte.');
+    for (const pid of waitingFor(s)) {
+      const p = playerById(s, pid)!;
+      autoPlay(s, pid, p.isBot);
+      if (s.phase !== 'playing') return;
+    }
+    return;
+  }
+  const p = playerById(s, actorId) ?? fail('Joueur inconnu.');
+  if (p.eliminated) fail('Vous êtes éliminé·e : vous pouvez regarder la partie.');
+  if (a.type === 'leave') { p.connected = false; return; }
+  if (a.type === 'dream') return;
+  if (isFreeAction(a)) return freeAction(s, p, a);
+  turnAction(s, p, a);
+}
+
+const FREE = new Set(['trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'offer_loan', 'answer_offer']);
+const isFreeAction = (a: Action) => FREE.has(a.type);
+
+// ---------------------------------------------------------------- salon
+
+function join(s: GameState, actorId: string, a: Extract<Action, { type: 'join' }>) {
+  if (a.bot) {
+    if (actorId !== s.hostId) fail('Seul l\'hôte peut ajouter un robot.');
+    if (s.phase !== 'lobby') fail('La partie a commencé.');
+    if (s.players.length >= 4) fail('4 joueurs au maximum.');
+    let n = 1;
+    while (playerById(s, `bot-${n}`)) n++;
+    const used = new Set(s.players.map((p) => p.color));
+    s.players.push(newPlayer(`bot-${n}`, a.name || `Robot ${n}`, COLORS.find((c) => !used.has(c)) ?? COLORS[0], true));
+    return;
+  }
+  const existing = playerById(s, actorId);
+  if (existing) {
+    existing.connected = true;
+    if (s.phase === 'lobby') { existing.name = clean(a.name) || existing.name; if (a.color) existing.color = a.color; }
+    return;
+  }
+  if (s.phase !== 'lobby') fail('La partie a déjà commencé.');
+  if (s.players.length >= 4) fail('La salle est pleine (4 joueurs).');
+  const used = new Set(s.players.map((p) => p.color));
+  const color = a.color && !used.has(a.color) ? a.color : COLORS.find((c) => !used.has(c)) ?? COLORS[0];
+  s.players.push(newPlayer(actorId, clean(a.name) || 'Joueur', color, false));
+  log(s, `${clean(a.name) || 'Un joueur'} rejoint la salle.`);
+}
+
+const clean = (n: string) => (n ?? '').replace(/[<>]/g, '').trim().slice(0, 18);
+
+function lobbyAction(s: GameState, actorId: string, a: Action) {
+  const p = playerById(s, actorId);
+  if (a.type === 'leave') { s.players = s.players.filter((x) => x.id !== actorId); return; }
+  if (a.type === 'dream') {
+    if (!p) fail('Rejoignez d\'abord la salle.');
+    if (!DREAMS.some((d) => d.id === a.dreamId)) fail('Projet inconnu.');
+    p!.dreamId = a.dreamId;
+    return;
+  }
+  if (a.type === 'settings') {
+    if (actorId !== s.hostId) fail('Seul l\'hôte règle la partie.');
+    const st = a.settings;
+    if (st.maxMonths !== undefined) s.settings.maxMonths = Math.min(120, Math.max(6, Math.round(st.maxMonths)));
+    if (st.turnSeconds !== undefined) s.settings.turnSeconds = Math.min(600, Math.max(0, Math.round(st.turnSeconds)));
+    if (st.largeGoal !== undefined) s.settings.largeGoal = Math.min(100000, Math.max(5000, Math.round(st.largeGoal)));
+    return;
+  }
+  if (a.type === 'start') return start(s, actorId);
+  fail('La partie n\'a pas commencé.');
+}
+
+function start(s: GameState, actorId: string) {
+  if (actorId !== s.hostId) fail('Seul l\'hôte lance la partie.');
+  if (s.players.length < 2) fail('Il faut au moins 2 joueurs (ajoutez un robot pour tester).');
+  const profs = shuffle(s, PROFESSIONS.map((p) => p.id));
+  s.players.forEach((p, i) => {
+    setupProfession(p, profs[i]);
+    if (!p.dreamId) p.dreamId = pick(s, DREAMS).id;
+  });
+  s.order = shuffle(s, s.players.map((p) => p.id));
+  s.decks = {};
+  s.phase = 'playing';
+  s.month = 1;
+  log(s, `La partie commence ! Ordre de jeu : ${s.order.map((id) => playerById(s, id)!.name).join(', ')}.`, undefined, 'info');
+  for (const p of s.players) log(s, `${p.name} est ${professionById(p.professionId).name.toLowerCase()} (${fmt(p.salary)} nets par mois).`, p.id);
+  snapshot(s);
+  beginTurn(s);
+}
+
+// ---------------------------------------------------------------- tours et mois
+
+function beginTurn(s: GameState) {
+  for (let guard = 0; guard < 20 && s.phase === 'playing'; guard++) {
+    const p = currentPlayer(s);
+    if (p.eliminated) { advance(s); continue; }
+    payday(s, p);
+    if (s.phase !== 'playing') return;
+    if (p.eliminated) { advance(s); continue; }
+    if (p.ring === 'manege') {
+      const sh = computeSheet(p, s);
+      if (isFree(sh)) enterLarge(s, p, sh.passiveNet);
+    } else checkLargeWin(s, p);
+    if (s.phase !== 'playing') return;
+    if (p.skipTurns > 0) {
+      p.skipTurns--;
+      log(s, `${p.name} passe son tour.`, p.id);
+      advance(s);
+      continue;
+    }
+    s.pending = { kind: 'roll' };
+    s.lastRoll = [];
+    return;
+  }
+}
+
+function advance(s: GameState) {
+  s.current = (s.current + 1) % s.order.length;
+  if (s.current === 0) newMonth(s);
+}
+
+function newMonth(s: GameState) {
+  s.month++;
+  for (let m = 0; m < MONTHS_PER_TURN; m++) for (const msg of stepEconomy(s.economy, s)) log(s, msg, undefined, 'info');
+  if ((s.month - 1) % 4 === 0) yearEnd(s);
+  snapshot(s);
+  const alive = active(s);
+  if (alive.length === 0) return endGame(s, null, 'Tous les joueurs ont fait faillite.');
+  if (alive.length === 1 && s.players.length > 1) return endGame(s, alive[0].id, 'Dernier joueur encore solvable.');
+  if (s.month > s.settings.maxMonths) endByTime(s);
+}
+
+function yearEnd(s: GameState) {
+  const infl = s.economy.inflation;
+  const irl = Math.min(infl, 0.035);
+  log(s, `🗓️ Nouvelle année : inflation de ${(infl * 100).toFixed(1)} %. Les dépenses augmentent, les salaires suivent à 70 %, les loyers sont indexés (IRL, plafonné à 3,5 %).`, undefined, 'info');
+  for (const p of active(s)) {
+    if (p.ring !== 'manege') continue;
+    p.lifeCost = round(p.lifeCost * (1 + infl));
+    p.childCost = round(p.childCost * (1 + infl));
+    p.salary = round(p.salary * (1 + infl * 0.7));
+    p.housingRent = round(p.housingRent * (1 + irl));
+    for (const pr of p.properties) { pr.rent = round(pr.rent * (1 + irl)); pr.charges = round(pr.charges * (1 + infl)); }
+    if (p.taxCredit > 0) {
+      p.cash += p.taxCredit;
+      log(s, `${p.name} récupère ${fmt(p.taxCredit)} de réduction d'impôt pour ses dons.`, p.id, 'good');
+      p.taxCredit = 0;
+    }
+  }
+}
+
+function snapshot(s: GameState) {
+  const data: Record<string, { netWorth: number; passive: number; expenses: number; cash: number }> = {};
+  for (const p of s.players) {
+    const sh = computeSheet(p, s);
+    data[p.id] = {
+      netWorth: round(sh.netWorth),
+      passive: round(p.ring === 'large' ? p.largeIncome : sh.passiveNet),
+      expenses: round(p.ring === 'large' ? 0 : sh.lifeExpenses),
+      cash: round(p.cash),
+    };
+  }
+  s.history.push({ m: s.month, data });
+}
+
+function amortize(bal: number, pay: number, rate: number) {
+  const interest = (bal * rate) / 12;
+  const principal = Math.min(bal, Math.max(0, pay - interest));
+  return { newBal: bal - principal, paid: Math.min(pay, bal + interest) };
+}
+
+export const MONTHS_PER_TURN = 3;
+
+/** Libellé de date : 1 tour = 1 trimestre. */
+export const turnLabel = (m: number) => `Année ${Math.floor((m - 1) / 4) + 1}, T${((m - 1) % 4) + 1}`;
+
+function payday(s: GameState, p: Player) {
+  p.monthsPlayed += MONTHS_PER_TURN;
+  if (p.ring === 'large') {
+    p.cash += p.largeIncome * MONTHS_PER_TURN;
+    log(s, `${p.name} touche 3 mois de rente : ${fmt(p.largeIncome * MONTHS_PER_TURN)}.`, p.id);
+    return;
+  }
+  let total = 0;
+  for (let m = 0; m < MONTHS_PER_TURN; m++) {
+    const sh = computeSheet(p, s);
+    p.cash += sh.cashflow - sh.loanIncome;
+    total += sh.cashflow - sh.loanIncome;
+    monthlyTick(s, p);
+  }
+  log(s, `${p.name} encaisse le trimestre : ${fmt(total)}.`, p.id, total < 0 ? 'bad' : undefined);
+  if (p.cash < 0) coverShortfall(s, p);
+}
+
+/** Un mois qui passe : crédits amortis, vacance et chômage qui s'écoulent. */
+function monthlyTick(s: GameState, p: Player) {
+  for (const d of p.debts.slice()) {
+    const { newBal, paid } = amortize(d.balance, d.payment, d.annualRate);
+    if (d.kind === 'joueur' && d.creditorId) {
+      const c = playerById(s, d.creditorId);
+      if (c) c.cash += paid;
+    }
+    d.balance = newBal;
+    if (d.kind === 'revolving') d.payment = Math.max(30, round(d.balance * 0.035));
+    if (d.balance < 1) {
+      p.debts = p.debts.filter((x) => x !== d);
+      log(s, `🎉 ${p.name} a fini de rembourser « ${d.label} » : +${fmt(d.payment)} par mois !`, p.id, 'good');
+    }
+  }
+  for (const pr of p.properties) {
+    if (pr.loanBalance > 0) {
+      pr.loanBalance = amortize(pr.loanBalance, pr.loanPayment, pr.loanRate).newBal;
+      if (pr.loanBalance < 1) { pr.loanBalance = 0; pr.loanPayment = 0; log(s, `🎉 Le crédit de « ${pr.name} » est remboursé.`, p.id, 'good'); }
+    }
+    if (pr.vacantMonths > 0) pr.vacantMonths--;
+  }
+  if (p.unemployedTurns > 0) {
+    p.unemployedTurns--;
+    if (p.unemployedTurns === 0) log(s, `${p.name} retrouve un emploi.`, p.id, 'good');
+  }
+}
+
+function coverShortfall(s: GameState, p: Player) {
+  if (p.cash >= 0) return;
+  const need = -p.cash;
+  const limit = 3000 + p.salary;
+  let rev = p.debts.find((d) => d.kind === 'revolving' && d.id === 'decouvert');
+  const current = p.debts.filter((d) => d.kind === 'revolving').reduce((a, d) => a + d.balance, 0);
+  if (p.ring === 'manege' && current + need <= limit) {
+    if (!rev) { rev = { id: 'decouvert', label: 'Crédit renouvelable (découvert)', kind: 'revolving', balance: 0, payment: 0, annualRate: 0.19 }; p.debts.push(rev); }
+    rev.balance += need;
+    rev.payment = Math.max(30, round(rev.balance * 0.035));
+    p.cash = 0;
+    log(s, `⚠️ ${p.name} est à découvert : ${fmt(need)} empruntés en crédit renouvelable à 19 %.`, p.id, 'bad');
+    bumpStat(p, 'Découvert en crédit renouvelable', -need);
+    return;
+  }
+  overindebted(s, p);
+}
+
+function overindebted(s: GameState, p: Player) {
+  log(s, `🚨 ${p.name} est surendetté·e : la commission de surendettement fait vendre ses actifs.`, p.id, 'bad');
+  toast(s, 'Surendettement', `${p.name} doit tout vendre et passe 2 tours.`, p.id);
+  for (const h of p.holdings.slice()) sellHolding(s, p, h.symbol, h.qty, true);
+  p.cash += p.livretA; p.livretA = 0;
+  for (const pr of p.properties.slice()) {
+    p.cash += propertyValue(pr, s.economy.reIndex) * 0.8 - pr.loanBalance;
+    p.properties = p.properties.filter((x) => x !== pr);
+  }
+  for (const b of p.businesses.slice()) { p.cash += b.invested * 0.5; p.businesses = p.businesses.filter((x) => x !== b); }
+  // Remboursement des dettes les plus chères d'abord.
+  for (const d of p.debts.filter((d) => d.kind !== 'immo_rp' && d.kind !== 'etudiant').sort((a, b) => b.annualRate - a.annualRate)) {
+    if (p.cash <= 0) break;
+    const pay = Math.min(p.cash, d.balance);
+    payDebt(s, p, d, pay);
+  }
+  // Plan de surendettement : moitié des crédits à la consommation effacée.
+  for (const d of p.debts) {
+    if (d.kind === 'conso' || d.kind === 'revolving' || d.kind === 'auto') { d.balance = round(d.balance / 2); d.payment = round(d.payment / 2); }
+  }
+  p.skipTurns = Math.max(p.skipTurns, 2);
+  const sh = computeSheet(p, s);
+  if (p.cash < 0) {
+    if (sh.cashflow > 0) {
+      log(s, `La commission efface le reste de la dette de ${p.name} (rétablissement personnel).`, p.id);
+      p.cash = 0;
+    } else {
+      p.eliminated = true;
+      log(s, `💀 ${p.name} est en faillite personnelle et quitte la course.`, p.id, 'bad');
+    }
+  }
+}
+
+function payDebt(s: GameState, p: Player, d: Debt, amount: number) {
+  const ratio = (d.balance - amount) / d.balance;
+  p.cash -= amount;
+  if (d.kind === 'joueur' && d.creditorId) { const c = playerById(s, d.creditorId); if (c) c.cash += amount; }
+  d.balance -= amount;
+  d.payment = round(d.payment * ratio);
+  if (d.balance < 1) p.debts = p.debts.filter((x) => x !== d);
+}
+
+function enterLarge(s: GameState, p: Player, passiveNet: number) {
+  const bonus = round(passiveNet * 100);
+  p.ring = 'large';
+  p.pos = 0;
+  p.cash += bonus;
+  p.largeStartIncome = round(passiveNet);
+  p.largeIncome = round(passiveNet);
+  p.unemployedTurns = 0;
+  p.charityTurns = 0;
+  p.largeDice = 2;
+  s.offers = s.offers.filter((o) => o.from !== p.id && o.to !== p.id);
+  log(s, `🚀 ${p.name} est libre financièrement ! Ses revenus passifs (${fmt(passiveNet)}) couvrent ses dépenses. Il ou elle rejoint le Grand Large avec ${fmt(bonus)} de capital levé.`, p.id, 'good');
+  toast(s, 'Liberté financière !', `${p.name} quitte le Manège et rejoint le Grand Large. Objectif : +${fmt(s.settings.largeGoal)} de rente par mois, ou son projet de vie.`, p.id);
+}
+
+function checkLargeWin(s: GameState, p: Player) {
+  if (p.ring === 'large' && p.largeIncome - p.largeStartIncome >= s.settings.largeGoal) {
+    endGame(s, p.id, `${p.name} a augmenté sa rente de ${fmt(p.largeIncome - p.largeStartIncome)} par mois.`);
+  }
+}
+
+export function score(p: Player, s: GameState): number {
+  if (p.eliminated) return -1;
+  if (p.ring === 'large') return 10 + (p.largeIncome - p.largeStartIncome) / s.settings.largeGoal;
+  return computeSheet(p, s).ratio;
+}
+
+function endByTime(s: GameState) {
+  const ranked = s.players.slice().sort((a, b) => score(b, s) - score(a, s));
+  const w = ranked[0];
+  const why = w.ring === 'large'
+    ? `Temps écoulé : ${w.name} est le plus avancé sur le Grand Large.`
+    : `Temps écoulé : ${w.name} a le meilleur ratio de liberté (${Math.round(score(w, s) * 100)} % des dépenses couvertes par le revenu passif).`;
+  endGame(s, w.id, why);
+}
+
+function endGame(s: GameState, winner: string | null, reason: string) {
+  s.phase = 'ended';
+  s.winner = winner;
+  s.winReason = reason;
+  s.deadline = 0;
+  if (s.history[s.history.length - 1]?.m !== s.month) snapshot(s);
+  log(s, `🏆 ${winner ? playerById(s, winner)!.name + ' gagne la partie ! ' : ''}${reason}`, winner ?? undefined, 'good');
+  toast(s, 'Fin de partie', reason, winner ?? undefined);
+}
+
+// ---------------------------------------------------------------- actions de tour
+
+function turnAction(s: GameState, p: Player, a: Action) {
+  const pd = s.pending;
+  const isCurrent = s.order[s.current] === p.id;
+  switch (a.type) {
+    case 'roll':
+      if (!isCurrent || pd.kind !== 'roll') fail('Ce n\'est pas le moment de lancer le dé.');
+      return roll(s, p, a.dice);
+    case 'pick_deal':
+      if (!isCurrent || pd.kind !== 'choose_deal') fail('Pas d\'affaire à piocher.');
+      return pickDeal(s, p, a.size);
+    case 'buy':
+      if (pd.kind === 'deal' && pd.buyer === p.id) return buyDeal(s, p, dealById(pd.cardId), a.apport ?? 'min', a.qty ?? 0);
+      if (pd.kind === 'large_business' && isCurrent) return buyLargeBusiness(s, p, pd.cell);
+      if (pd.kind === 'large_dream' && isCurrent) return buyDream(s, p, pd.cell);
+      return fail('Rien à acheter.');
+    case 'pass':
+      if (pd.kind === 'deal' && pd.buyer === p.id) return passDeal(s, p);
+      if ((pd.kind === 'large_business' || pd.kind === 'large_dream') && isCurrent) { s.pending = { kind: 'end' }; return; }
+      return fail('Rien à refuser.');
+    case 'bid':
+      if (pd.kind !== 'auction' || !pd.bidders.includes(p.id) || p.id in pd.bids) fail('Pas d\'enchère en cours pour vous.');
+      return bid(s, p, a.amount);
+    case 'market_sell':
+      if (pd.kind !== 'market' || !pd.waiting.includes(p.id)) fail('Pas de vente en cours pour vous.');
+      return marketSell(s, p, a.ids);
+    case 'choose':
+      if (pd.kind !== 'choice' || !isCurrent) fail('Pas de choix en attente.');
+      return choose(s, p, a.option);
+    case 'end_turn':
+      if (!isCurrent || pd.kind !== 'end') fail('Terminez d\'abord l\'action en cours.');
+      advance(s);
+      if (s.phase === 'playing') beginTurn(s);
+      return;
+    default:
+      fail('Action inconnue.');
+  }
+}
+
+function roll(s: GameState, p: Player, wanted?: number) {
+  let n = 1;
+  if (p.ring === 'manege') {
+    if (p.charityTurns > 0) { n = wanted === 1 ? 1 : 2; p.charityTurns--; }
+  } else n = p.largeDice === 0 ? Math.min(3, Math.max(1, wanted ?? 2)) : 2;
+  const dice = Array.from({ length: n }, () => die(s));
+  s.lastRoll = dice;
+  const total = dice.reduce((a, b) => a + b, 0);
+  if (p.ring === 'manege') {
+    p.pos = (p.pos + total) % MANEGE.length;
+    resolveManege(s, p);
+  } else {
+    p.pos = (p.pos + total) % LARGE.length;
+    resolveLarge(s, p);
+  }
+}
+
+function resolveManege(s: GameState, p: Player) {
+  const cell = MANEGE[p.pos];
+  s.pending = { kind: 'end' };
+  switch (cell) {
+    case 'deal':
+      s.pending = { kind: 'choose_deal' };
+      return;
+    case 'market':
+      return drawMarket(s, p);
+    case 'imprevu':
+      return applyImprevu(s, p);
+    case 'vie': {
+      const id = draw(s, 'vie');
+      const card = choiceById(id);
+      log(s, `🎲 ${p.name} : ${card.title}.`, p.id);
+      if (card.options.length === 1) {
+        applyEffects(s, p, card.options[0].effects);
+        toast(s, card.title, `${card.text} ${card.options[0].label}.`, p.id);
+        if (s.pending.kind === 'end') return;
+        return;
+      }
+      s.pending = { kind: 'choice', cardId: id, source: 'vie' };
+      return;
+    }
+    case 'bebe':
+      if (p.children >= 3) { log(s, `${p.name} a déjà 3 enfants : rien ne change.`, p.id); return; }
+      p.children++;
+      p.otherIncome = p.children >= 3 ? 320 : p.children === 2 ? 140 : 0;
+      log(s, `👶 ${p.name} accueille un enfant ! Dépenses +${fmt(p.childCost)} par mois, mais impôt réduit (quotient familial)${p.children >= 2 ? ' et allocations familiales' : ''}.`, p.id);
+      toast(s, 'Bébé !', `${p.name} a maintenant ${p.children} enfant${p.children > 1 ? 's' : ''}.`, p.id);
+      return;
+    case 'chomage': {
+      const months = s.economy.phase === 'recession' ? 9 : 6;
+      p.unemployedTurns = p.unemployedTurns + months;
+      log(s, `📉 ${p.name} perd son emploi : ARE (≈ 72 % du net) pendant ${months} mois.`, p.id, 'bad');
+      toast(s, 'Chômage', `${p.name} touche l'ARE pendant ${months} mois${s.economy.phase === 'recession' ? ' (récession : la recherche est plus longue)' : ''}.`, p.id);
+      return;
+    }
+    case 'don':
+      s.pending = { kind: 'choice', cardId: 'c-don', source: 'cell' };
+      return;
+    case 'banque':
+      s.pending = { kind: 'choice', cardId: 'c-banque', source: 'cell' };
+      return;
+    case 'formation':
+      s.pending = { kind: 'choice', cardId: 'c-formation', source: 'cell' };
+      return;
+  }
+}
+
+function applyImprevu(s: GameState, p: Player) {
+  const c = imprevuById(draw(s, 'imprevu'));
+  if (c.perChild && p.children === 0) {
+    log(s, `💸 ${c.title} : ${p.name} n'a pas d'enfant, rien à payer.`, p.id);
+    toast(s, c.title, 'Pas d\'enfant : rien à payer.', p.id);
+    return;
+  }
+  let cost = (c.cost ?? 0) + (c.salaryPct ?? 0) * p.salary + (c.perChild ?? 0) * p.children;
+  cost = round(cost);
+  let note = '';
+  if (c.health && p.insurance) { cost = round(cost * 0.2); note = ' (80 % remboursés par la prévoyance)'; }
+  if (c.extraCost) {
+    p.extraCost += c.extraCost;
+    log(s, `💸 ${p.name} : ${c.title} (+${fmt(c.extraCost)} par mois).`, p.id, 'bad');
+    toast(s, c.title, c.text, p.id);
+    return;
+  }
+  p.cash -= cost;
+  bumpStat(p, c.title, -cost);
+  log(s, `💸 ${p.name} : ${c.title}, ${fmt(cost)}${note}.`, p.id, 'bad');
+  toast(s, c.title, `${c.text} Coût : ${fmt(cost)}${note}.`, p.id);
+  coverShortfall(s, p);
+}
+
+// ---------------------------------------------------------------- affaires
+
+function pickDeal(s: GameState, p: Player, size: 'small' | 'big') {
+  const id = draw(s, size);
+  const card = dealById(id);
+  if (card.stock && card.type === 'stock') {
+    const e = s.economy;
+    const sym = card.stock.symbol;
+    e.prices[sym] = round((card.stock.price ?? e.prices[sym] * (card.stock.mult ?? 1)) * 100) / 100;
+    log(s, `📊 ${card.title} : le cours passe à ${e.prices[sym].toLocaleString('fr-FR')} €.`, p.id, 'info');
+  }
+  s.pending = { kind: 'deal', cardId: id, size, buyer: p.id };
+}
+
+export interface PropertyQuote {
+  apport: number; notary: number; cashNeeded: number; loan: number; rate: number; monthly: number;
+  flow: number; ratio: number; allowed: boolean; reason?: string; roi: number;
+}
+
+export function quoteProperty(s: GameState, p: Player, card: DealCard, choice: ApportChoice): PropertyQuote {
+  const spec = card.property!;
+  const share = choice === 'min' ? 0.1 : choice === 'moitie' ? 0.5 : 1;
+  const apport = round(spec.price * share);
+  const notary = round(spec.price * NOTAIRE);
+  const loan = spec.price - apport;
+  const rate = s.economy.mortgageRate + (spec.kind === 'commerce' || spec.kind === 'parking' ? 0.003 : 0);
+  const monthly = round(payment(loan, rate, (spec.years ?? 20) * 12));
+  const flow = spec.rent - spec.charges - monthly;
+  const ratio = loan > 0 ? debtRatio(p, monthly, spec.rent) : debtRatio(p, 0, 0);
+  const cashNeeded = apport + notary;
+  let allowed = true;
+  let reason: string | undefined;
+  if (p.cash < cashNeeded) { allowed = false; reason = `Il faut ${fmt(cashNeeded)} (apport + ${fmt(notary)} de frais de notaire).`; }
+  else if (loan > 0 && p.unemployedTurns > 0) { allowed = false; reason = 'Sans emploi, la banque refuse tout crédit immobilier.'; }
+  else if (loan > 0 && ratio > (flow > 0 ? HCSF_DEROGATION : HCSF_MAX)) {
+    allowed = false;
+    reason = `La banque refuse : taux d'endettement de ${Math.round(ratio * 100)} % (maximum 35 %, 45 % si le bien s'autofinance).`;
+  }
+  return { apport, notary, cashNeeded, loan, rate, monthly, flow, ratio, allowed, reason, roi: (flow * 12) / cashNeeded };
+}
+
+function buyDeal(s: GameState, p: Player, card: DealCard, choice: ApportChoice, qty: number) {
+  if (card.type === 'property') {
+    const q = quoteProperty(s, p, card, choice);
+    if (!q.allowed) fail(q.reason!);
+    const spec = card.property!;
+    const pr: Property = {
+      id: `${card.id}-${s.seq}`, cardId: card.id, name: card.title, kind: spec.kind, price: spec.price, purchaseIndex: s.economy.reIndex,
+      rent: spec.rent, charges: spec.charges, regime: spec.regime, dpe: spec.dpe, loanBalance: q.loan, loanPayment: q.monthly,
+      loanRate: q.rate, insured: false, vacantMonths: 0, banned: false, share: 1,
+    };
+    p.cash -= q.cashNeeded;
+    p.properties.push(pr);
+    log(s, `🏠 ${p.name} achète « ${card.title} » : ${fmt(q.cashNeeded)} d'apport et de frais, flux ${fmt(q.flow)} par mois avant impôt.`, p.id, 'good');
+    bumpStat(p, card.title, q.flow * 12);
+  } else if (card.type === 'business') {
+    const b = card.business!;
+    if (p.cash < b.cost) fail(`Il faut ${fmt(b.cost)}.`);
+    p.cash -= b.cost;
+    p.businesses.push({ id: `${card.id}-${s.seq}`, name: card.title, invested: b.cost, cashflow: b.cashflow, ring: 'manege' });
+    log(s, `🏪 ${p.name} investit ${fmt(b.cost)} dans « ${card.title} » : +${fmt(b.cashflow)} par mois.`, p.id, 'good');
+    bumpStat(p, card.title, b.cashflow * 12);
+  } else {
+    const sym = card.stock!.symbol;
+    if (!Number.isInteger(qty) || qty <= 0) fail('Indiquez une quantité.');
+    tradeBuy(s, p, sym, qty);
+  }
+  s.pending = { kind: 'end' };
+}
+
+function passDeal(s: GameState, p: Player) {
+  const pd = s.pending as Extract<GameState['pending'], { kind: 'deal' }>;
+  const card = dealById(pd.cardId);
+  const bidders = active(s).filter((x) => x.id !== p.id && x.ring === 'manege').map((x) => x.id);
+  if (!pd.fromAuction && (card.type === 'property' || card.type === 'business') && bidders.length > 0) {
+    s.pending = { kind: 'auction', cardId: card.id, seller: p.id, bidders, bids: {} };
+    log(s, `🔨 ${p.name} met « ${card.title} » aux enchères : les autres joueurs peuvent racheter le droit d'acheter.`, p.id);
+    return;
+  }
+  log(s, `${p.name} laisse passer « ${card.title} ».`, p.id);
+  s.pending = { kind: 'end' };
+}
+
+function bid(s: GameState, p: Player, amount: number | null) {
+  const pd = s.pending as Extract<GameState['pending'], { kind: 'auction' }>;
+  if (amount !== null) {
+    amount = Math.round(amount);
+    if (!(amount >= 0)) fail('Montant invalide.');
+    if (amount > p.cash) fail('Vous n\'avez pas assez de trésorerie pour cette offre.');
+  }
+  pd.bids[p.id] = amount;
+  if (pd.bidders.every((b) => b in pd.bids)) {
+    let best: string | null = null;
+    for (const b of pd.bidders) {
+      const v = pd.bids[b];
+      if (v !== null && (best === null || v > (pd.bids[best] as number))) best = b;
+    }
+    const card = dealById(pd.cardId);
+    if (!best) {
+      log(s, `Personne ne veut de « ${card.title} ».`);
+      s.pending = { kind: 'end' };
+      return;
+    }
+    const price = pd.bids[best] as number;
+    const w = playerById(s, best)!;
+    const seller = playerById(s, pd.seller)!;
+    w.cash -= price;
+    seller.cash += price;
+    log(s, `🔨 ${w.name} remporte l'enchère pour ${fmt(price)} (payés à ${seller.name}) et peut acheter « ${card.title} ».`, w.id);
+    s.pending = { kind: 'deal', cardId: card.id, size: card.size, buyer: best, fromAuction: true };
+  }
+}
+
+// ---------------------------------------------------------------- marché
+
+function drawMarket(s: GameState, p: Player) {
+  const c = marketById(draw(s, 'market'));
+  const e = s.economy;
+  const fx = c.effect;
+  log(s, `📈 Marché : ${c.title}. ${c.text}`, p.id, 'info');
+  toast(s, c.title, c.text, p.id);
+  s.pending = { kind: 'end' };
+  const owners = active(s).filter((x) => x.ring === 'manege');
+  switch (fx.type) {
+    case 'sell_property':
+    case 'sell_business': {
+      const waiting = owners.filter((o) => marketEligible(s, o, c.id).length > 0).map((o) => o.id);
+      if (waiting.length === 0) { log(s, 'Personne ne possède ce type d\'actif.'); return; }
+      s.pending = { kind: 'market', cardId: c.id, waiting };
+      return;
+    }
+    case 'stock':
+      e.prices[fx.symbol] = round(e.prices[fx.symbol] * fx.mult * 100) / 100;
+      if (c.id === 'm-banq-scandale') e.dividends.BANQ = round(e.dividends.BANQ * 50) / 100;
+      return;
+    case 'all_stocks':
+      for (const sym of Object.keys(e.prices)) {
+        if (sym === 'SCPI') continue;
+        e.prices[sym] = round(e.prices[sym] * (sym === 'CRYPTO' ? fx.crypto : fx.mult) * 100) / 100;
+      }
+      return;
+    case 'dividend':
+      e.dividends[fx.symbol] = round(e.dividends[fx.symbol] * fx.mult * 1000) / 1000;
+      return;
+    case 'rate':
+      e.mortgageRate = Math.min(0.07, Math.max(0.01, round((e.mortgageRate + fx.delta) * 10000) / 10000));
+      return;
+    case 'dpe_law':
+      for (const o of owners) for (const pr of o.properties) {
+        if (pr.dpe !== 'G' || pr.banned) continue;
+        if (o.cash >= fx.cost) {
+          o.cash -= fx.cost; pr.dpe = 'D'; pr.rent = round(pr.rent * 1.05);
+          log(s, `${o.name} rénove « ${pr.name} » (${fmt(fx.cost)}) : DPE G → D, loyer +5 %.`, o.id);
+        } else {
+          pr.banned = true;
+          log(s, `${o.name} ne peut pas rénover « ${pr.name} » : le logement est interdit à la location.`, o.id, 'bad');
+        }
+      }
+      return;
+    case 'impayes':
+      for (const o of owners) {
+        const target = o.properties.filter((x) => !x.banned).sort((a, b) => b.rent - a.rent)[0];
+        if (!target) continue;
+        if (target.insured) { log(s, `${o.name} est couvert·e par sa GLI : aucun impayé.`, o.id, 'good'); continue; }
+        o.cash -= target.rent;
+        log(s, `${o.name} subit un impayé de ${fmt(target.rent)} sur « ${target.name} ».`, o.id, 'bad');
+        coverShortfall(s, o);
+      }
+      return;
+    case 'irl':
+      for (const o of active(s)) {
+        o.housingRent = round(o.housingRent * (1 + fx.pct));
+        for (const pr of o.properties) pr.rent = round(pr.rent * (1 + fx.pct));
+      }
+      return;
+    case 'taxe_fonciere':
+      for (const o of owners) {
+        const cost = o.properties.reduce((a, pr) => a + pr.charges, 0);
+        if (!cost) continue;
+        o.cash -= cost;
+        log(s, `${o.name} paie ${fmt(cost)} de taxe foncière supplémentaire.`, o.id, 'bad');
+        coverShortfall(s, o);
+      }
+      return;
+    case 'degat_eaux':
+      for (const o of owners) {
+        const n = o.properties.filter((pr) => fx.kinds.includes(pr.kind)).length;
+        if (!n) continue;
+        o.cash -= n * fx.cost;
+        log(s, `${o.name} paie ${fmt(n * fx.cost)} de franchise.`, o.id, 'bad');
+        coverShortfall(s, o);
+      }
+      return;
+    case 'vacance':
+      for (const o of owners) for (const pr of o.properties) if (fx.kinds.includes(pr.kind)) pr.vacantMonths = Math.max(pr.vacantMonths, 1);
+      return;
+  }
+}
+
+/** Actifs qu'un joueur peut vendre grâce à une carte Marché. */
+export function marketEligible(s: GameState, p: Player, cardId: string): { id: string; label: string; offer: number; net: number }[] {
+  const fx = marketById(cardId).effect;
+  const out: { id: string; label: string; offer: number; net: number }[] = [];
+  if (fx.type === 'sell_property') {
+    for (const pr of p.properties) {
+      if (!fx.kinds.includes(pr.kind)) continue;
+      const q = quoteSale(s, pr, fx.factor);
+      out.push({ id: pr.id, label: pr.name, offer: q.offer, net: q.net });
+    }
+  } else if (fx.type === 'sell_business') {
+    for (const b of p.businesses) {
+      if (b.ring !== 'manege' || (fx.maxInvested && b.invested > fx.maxInvested)) continue;
+      const offer = round(b.invested * fx.factor);
+      out.push({ id: b.id, label: b.name, offer, net: round(offer - Math.max(0, offer - b.invested) * PFU) });
+    }
+  }
+  return out;
+}
+
+export function quoteSale(s: GameState, pr: Property, factor: number) {
+  const offer = round(propertyValue(pr, s.economy.reIndex) * factor);
+  const ira = round(Math.min(pr.loanBalance * 0.03, pr.loanBalance * pr.loanRate / 2));
+  const gain = offer - pr.price * (1 + NOTAIRE);
+  const tax = round(Math.max(0, gain) * PV_IMMO);
+  return { offer, ira, tax, net: round(offer - pr.loanBalance - ira - tax) };
+}
+
+function marketSell(s: GameState, p: Player, ids: string[]) {
+  const pd = s.pending as Extract<GameState['pending'], { kind: 'market' }>;
+  const fx = marketById(pd.cardId).effect;
+  const eligible = marketEligible(s, p, pd.cardId);
+  for (const id of ids) {
+    const it = eligible.find((e) => e.id === id);
+    if (!it) continue;
+    if (fx.type === 'sell_property') {
+      const pr = p.properties.find((x) => x.id === id)!;
+      const q = quoteSale(s, pr, fx.factor);
+      p.cash += q.net;
+      p.properties = p.properties.filter((x) => x !== pr);
+      log(s, `💰 ${p.name} vend « ${pr.name} » ${fmt(q.offer)} : après remboursement du crédit${q.tax ? ' et impôt sur la plus-value' : ''}, il lui reste ${fmt(q.net)}.`, p.id, 'good');
+      bumpStat(p, `Revente : ${pr.name}`, q.net);
+    } else {
+      const b = p.businesses.find((x) => x.id === id)!;
+      p.cash += it.net;
+      p.businesses = p.businesses.filter((x) => x !== b);
+      log(s, `💰 ${p.name} revend « ${b.name} » ${fmt(it.offer)} (net après flat tax : ${fmt(it.net)}).`, p.id, 'good');
+      bumpStat(p, `Revente : ${b.name}`, it.net - b.invested);
+    }
+  }
+  pd.waiting = pd.waiting.filter((w) => w !== p.id);
+  if (pd.waiting.length === 0) s.pending = { kind: 'end' };
+}
+
+// ---------------------------------------------------------------- choix et effets
+
+function choose(s: GameState, p: Player, option: number) {
+  const pd = s.pending as Extract<GameState['pending'], { kind: 'choice' }>;
+  const card = choiceById(pd.cardId);
+  const opt = card.options[option] ?? fail('Option inconnue.');
+  const prev = s.pending;
+  s.pending = { kind: 'end' };
+  try {
+    applyEffects(s, p, opt.effects);
+  } catch (e) {
+    s.pending = prev;
+    throw e;
+  }
+  log(s, `${p.name} choisit : ${opt.label}.`, p.id);
+}
+
+function remainingMonths(bal: number, pay: number, rate: number) {
+  const r = rate / 12;
+  if (pay <= bal * r) return 360;
+  return Math.ceil(-Math.log(1 - (r * bal) / pay) / Math.log(1 + r));
+}
+
+function applyEffects(s: GameState, p: Player, effects: Effect[]) {
+  // Vérifications de trésorerie avant d'appliquer quoi que ce soit.
+  for (const ef of effects) {
+    if ('donate' in ef && p.cash < round(computeSheet(p, s).totalIncome * 0.1)) fail('Pas assez de trésorerie pour ce don.');
+    if ('formation' in ef && p.cash < formationCost(p)) fail(`La formation coûte ${fmt(formationCost(p))} après prise en charge du CPF.`);
+    if ('largeDonate' in ef && p.cash < round(p.largeIncome * 0.1)) fail('Pas assez de trésorerie.');
+  }
+  for (const ef of effects) {
+    if ('cash' in ef) { p.cash += ef.cash; bumpStat(p, 'Événement de vie', ef.cash); }
+    else if ('cashSalaryMonths' in ef) p.cash += round(p.salary * ef.cashSalaryMonths);
+    else if ('salaryPct' in ef) { p.salary = round(p.salary * (1 + ef.salaryPct)); log(s, `${p.name} gagne désormais ${fmt(p.salary)} nets par mois.`, p.id, 'good'); }
+    else if ('extraCost' in ef) p.extraCost += ef.extraCost;
+    else if ('housingRent' in ef) p.housingRent += ef.housingRent;
+    else if ('debt' in ef) p.debts.push({ id: `d${s.seq}-${p.debts.length}`, label: ef.debt.label, kind: ef.debt.kind, balance: ef.debt.balance, payment: ef.debt.payment, annualRate: ef.debt.rate });
+    else if ('unemployed' in ef) p.unemployedTurns = Math.max(p.unemployedTurns, ef.unemployed);
+    else if ('skip' in ef) p.skipTurns += ef.skip;
+    else if ('gamble' in ef) {
+      if (next(s) < ef.gamble.chance) { log(s, `🎉 ${ef.gamble.text}`, p.id, 'good'); toast(s, 'Pari gagnant !', ef.gamble.text, p.id); applyEffects(s, p, ef.gamble.win); }
+      else { log(s, `Le pari de ${p.name} échoue : la mise est perdue.`, p.id, 'bad'); toast(s, 'Pari perdu', 'L\'entreprise a fait faillite : la mise est perdue.', p.id); }
+    } else if ('etf' in ef) {
+      const price = s.economy.prices.MONDE;
+      const qty = Math.floor(ef.etf / price);
+      addHolding(p, 'MONDE', qty, price);
+      p.cash += ef.etf - qty * price;
+    } else if ('drawDeal' in ef) pickDeal(s, p, ef.drawDeal);
+    else if ('donate' in ef) {
+      const gift = round(computeSheet(p, s).totalIncome * 0.1);
+      p.cash -= gift;
+      p.taxCredit += round(gift * 0.66);
+      p.charityTurns = 3;
+      log(s, `🤝 ${p.name} donne ${fmt(gift)} : ${fmt(gift * 0.66)} lui reviendront en fin d'année, et 2 dés pendant 3 tours.`, p.id, 'good');
+    } else if ('renegotiate' in ef) renegotiate(s, p);
+    else if ('formation' in ef) {
+      const cost = formationCost(p);
+      p.cash -= cost;
+      p.salary = round(p.salary * 1.07);
+      log(s, `🎓 ${p.name} se forme (${fmt(cost)}) : salaire porté à ${fmt(p.salary)}.`, p.id, 'good');
+    } else if ('largeDonate' in ef) {
+      const gift = round(p.largeIncome * 0.1);
+      p.cash -= gift;
+      p.largeDice = 0;
+      log(s, `🤝 ${p.name} fait un don de ${fmt(gift)} et choisira désormais 1, 2 ou 3 dés.`, p.id, 'good');
+    } else if ('business' in ef) {
+      p.businesses.push({ id: `biz${s.seq}`, name: ef.business.name, invested: ef.business.invested, cashflow: ef.business.cashflow, ring: p.ring });
+    }
+  }
+  coverShortfall(s, p);
+}
+
+export const formationCost = (p: Player) => Math.max(500, round(p.salary) - 1500);
+
+function renegotiate(s: GameState, p: Player) {
+  const rate = s.economy.mortgageRate;
+  let saved = 0;
+  let fees = 0;
+  const loans: { bal: number; pay: number; rate: number; set: (pay: number, rate: number) => void }[] = [];
+  for (const d of p.debts) if (d.kind === 'immo_rp') loans.push({ bal: d.balance, pay: d.payment, rate: d.annualRate, set: (pay, r) => { d.payment = pay; d.annualRate = r; } });
+  for (const pr of p.properties) if (pr.loanBalance > 0) loans.push({ bal: pr.loanBalance, pay: pr.loanPayment, rate: pr.loanRate, set: (pay, r) => { pr.loanPayment = pay; pr.loanRate = r; } });
+  for (const l of loans) {
+    if (l.rate - rate < 0.007) continue;
+    const n = remainingMonths(l.bal, l.pay, l.rate);
+    const np = round(payment(l.bal, rate, n));
+    saved += l.pay - np;
+    fees += round(l.bal * 0.01);
+    l.set(np, rate);
+  }
+  if (!saved) { log(s, `${p.name} : vos taux sont déjà compétitifs (marché à ${(rate * 100).toFixed(2)} %).`, p.id); return; }
+  p.cash -= fees;
+  log(s, `🏦 ${p.name} renégocie ses crédits à ${(rate * 100).toFixed(2)} % : −${fmt(saved)} par mois (frais ${fmt(fees)}).`, p.id, 'good');
+}
+
+// ---------------------------------------------------------------- Grand Large
+
+function resolveLarge(s: GameState, p: Player) {
+  const cell = LARGE[p.pos];
+  s.pending = { kind: 'end' };
+  if (cell.kind === 'business') {
+    const owner = s.largeOwners[p.pos];
+    if (owner) { log(s, `« ${cell.name} » appartient déjà à ${playerById(s, owner)!.name}.`, p.id); return; }
+    s.pending = { kind: 'large_business', cell: p.pos };
+    return;
+  }
+  if (cell.kind === 'dream') {
+    const dream = DREAMS.find((d) => d.id === cell.dreamId)!;
+    if (p.dreamId === cell.dreamId && !p.dreamBought) { s.pending = { kind: 'large_dream', cell: p.pos }; return; }
+    const targets = s.players.filter((x) => x.id !== p.id && x.dreamId === cell.dreamId && !x.eliminated);
+    if (targets.length) {
+      (s.dreamMarks[cell.dreamId] ??= []).push(p.id);
+      log(s, `😈 ${p.name} pose un jeton sur « ${dream.name} » : son prix double pour ${targets.map((t) => t.name).join(', ')}.`, p.id);
+    }
+    return;
+  }
+  const cash = p.cash;
+  switch (cell.kind) {
+    case 'don':
+      s.pending = { kind: 'choice', cardId: 'c-large-don', source: 'cell' };
+      return;
+    case 'controle': p.cash = round(cash * 0.75); break;
+    case 'proces': p.cash = round(cash * 0.7); break;
+    case 'divorce': p.cash = round(cash * 0.5); break;
+    case 'krach': p.cash = round(cash * 0.8); break;
+  }
+  const lost = cash - p.cash;
+  const label = { controle: 'Contrôle fiscal', proces: 'Procès', divorce: 'Divorce', krach: 'Krach' }[cell.kind];
+  log(s, `${label} : ${p.name} perd ${fmt(lost)}.`, p.id, 'bad');
+  toast(s, label, `${p.name} perd ${fmt(lost)}.`, p.id);
+  bumpStat(p, label, -lost);
+}
+
+export function dreamCost(s: GameState, p: Player): number {
+  const d = DREAMS.find((x) => x.id === p.dreamId)!;
+  const marks = (s.dreamMarks[d.id] ?? []).filter((m) => m !== p.id).length;
+  return d.cost * (1 + marks);
+}
+
+function buyLargeBusiness(s: GameState, p: Player, cellIdx: number) {
+  const cell = LARGE[cellIdx] as LargeBusiness;
+  if (p.cash < cell.cost) fail(`Il faut ${fmt(cell.cost)}.`);
+  p.cash -= cell.cost;
+  s.pending = { kind: 'end' };
+  if (cell.dice) {
+    const d = die(s);
+    s.lastRoll = [d];
+    if (!cell.dice.includes(d)) {
+      log(s, `🎲 ${p.name} tente « ${cell.name} » et fait ${d} : échec, ${fmt(cell.cost)} perdus.`, p.id, 'bad');
+      toast(s, 'Pari raté', `${p.name} a fait ${d}.`, p.id);
+      return;
+    }
+    s.largeOwners[cellIdx] = p.id;
+    if (cell.cashWin) {
+      p.cash += cell.cashWin;
+      log(s, `🎲 ${p.name} fait ${d} : la start-up est rachetée, +${fmt(cell.cashWin)} !`, p.id, 'good');
+    } else {
+      p.largeIncome += cell.cashflow;
+      log(s, `🎲 ${p.name} fait ${d} : réussite ! +${fmt(cell.cashflow)} par mois.`, p.id, 'good');
+    }
+    toast(s, 'Pari réussi !', `${p.name} a fait ${d}.`, p.id);
+  } else {
+    s.largeOwners[cellIdx] = p.id;
+    p.largeIncome += cell.cashflow;
+    log(s, `🏢 ${p.name} achète « ${cell.name} » : +${fmt(cell.cashflow)} par mois.`, p.id, 'good');
+  }
+  checkLargeWin(s, p);
+}
+
+function buyDream(s: GameState, p: Player, cellIdx: number) {
+  const cell = LARGE[cellIdx] as LargeDreamCell;
+  const cost = dreamCost(s, p);
+  if (p.cash < cost) fail(`Votre projet coûte ${fmt(cost)}.`);
+  p.cash -= cost;
+  p.dreamBought = true;
+  const d = DREAMS.find((x) => x.id === cell.dreamId)!;
+  endGame(s, p.id, `${p.name} réalise son projet de vie : ${d.icon} ${d.name} !`);
+}
+
+// ---------------------------------------------------------------- actions libres
+
+function addHolding(p: Player, symbol: string, qty: number, price: number) {
+  if (qty <= 0) return;
+  const h = p.holdings.find((x) => x.symbol === symbol);
+  if (h) { h.avgPrice = (h.avgPrice * h.qty + price * qty) / (h.qty + qty); h.qty += qty; }
+  else p.holdings.push({ symbol, qty, avgPrice: price });
+}
+
+export const FEE = 0.005;
+
+function tradeBuy(s: GameState, p: Player, sym: string, qty: number) {
+  const price = s.economy.prices[sym];
+  const cost = round(qty * price * (sym === 'SCPI' ? 1 : 1 + FEE));
+  if (cost > p.cash) fail(`Il faut ${fmt(cost)}.`);
+  p.cash -= cost;
+  addHolding(p, sym, qty, price);
+  log(s, `📊 ${p.name} achète ${qty} × ${instrument(sym).name} à ${price.toLocaleString('fr-FR')} € (${fmt(cost)}).`, p.id);
+}
+
+export function quoteHoldingSale(s: GameState, p: Player, sym: string, qty: number) {
+  const h = p.holdings.find((x) => x.symbol === sym);
+  const inst = instrument(sym);
+  const price = s.economy.prices[sym] * (inst.saleFactor ?? 1);
+  const gross = qty * price * (inst.saleFactor ? 1 : 1 - FEE);
+  const gain = h ? gross - qty * h.avgPrice : 0;
+  const rate = inst.pea ? PS : PFU;
+  const tax = round(Math.max(0, gain) * rate);
+  return { gross: round(gross), gain: round(gain), tax, net: round(gross - tax), rate };
+}
+
+function sellHolding(s: GameState, p: Player, sym: string, qty: number, silent = false) {
+  const h = p.holdings.find((x) => x.symbol === sym);
+  if (!h || h.qty < qty) fail('Vous ne possédez pas autant de titres.');
+  const q = quoteHoldingSale(s, p, sym, qty);
+  p.cash += q.net;
+  h!.qty -= qty;
+  if (h!.qty === 0) p.holdings = p.holdings.filter((x) => x !== h);
+  if (!silent) log(s, `📊 ${p.name} vend ${qty} × ${instrument(sym).name} : ${fmt(q.net)}${q.tax ? ` après ${fmt(q.tax)} d'impôt sur la plus-value` : ''}.`, p.id, q.gain >= 0 ? 'good' : 'bad');
+  bumpStat(p, `Vente de ${instrument(sym).name}`, q.gain);
+}
+
+function freeAction(s: GameState, p: Player, a: Action) {
+  switch (a.type) {
+    case 'trade': {
+      if (!s.economy.prices[a.symbol]) fail('Titre inconnu.');
+      if (!Number.isInteger(a.qty) || a.qty === 0) fail('Quantité invalide.');
+      return a.qty > 0 ? tradeBuy(s, p, a.symbol, a.qty) : sellHolding(s, p, a.symbol, -a.qty);
+    }
+    case 'livret': {
+      const amt = Math.round(a.amount);
+      if (amt > 0) {
+        if (amt > p.cash) fail('Pas assez de trésorerie.');
+        if (p.livretA + amt > LIVRET_CAP) fail(`Le livret A est plafonné à ${fmt(LIVRET_CAP)}.`);
+      } else if (-amt > p.livretA) fail('Le livret n\'en contient pas autant.');
+      p.cash -= amt;
+      p.livretA += amt;
+      return;
+    }
+    case 'borrow': {
+      if (p.ring !== 'manege') fail('Sur le Grand Large, on ne s\'endette plus.');
+      const amt = Math.round(a.amount / 1000) * 1000;
+      if (amt <= 0) fail('Empruntez par tranches de 1 000 €.');
+      if (p.unemployedTurns > 0) fail('Sans emploi, la banque refuse le crédit.');
+      let d = p.debts.find((x) => x.id === 'pret-banque');
+      const newBal = (d?.balance ?? 0) + amt;
+      const newPay = round(payment(newBal, CONSO_RATE, CONSO_MONTHS));
+      const ratio = debtRatio(p, newPay - (d?.payment ?? 0), 0);
+      if (ratio > HCSF_DEROGATION) fail(`La banque refuse : votre taux d'endettement atteindrait ${Math.round(ratio * 100)} %.`);
+      if (!d) { d = { id: 'pret-banque', label: 'Prêt personnel', kind: 'conso', balance: 0, payment: 0, annualRate: CONSO_RATE }; p.debts.push(d); }
+      d.balance = newBal;
+      d.payment = newPay;
+      p.cash += amt;
+      log(s, `🏦 ${p.name} emprunte ${fmt(amt)} (prêt personnel à 8 % sur 3 ans).`, p.id);
+      return;
+    }
+    case 'repay': {
+      const amt = Math.round(a.amount);
+      if (amt <= 0 || amt > p.cash) fail('Montant invalide.');
+      if (a.debtId.startsWith('prop:')) {
+        const pr = p.properties.find((x) => x.id === a.debtId.slice(5)) ?? fail('Bien inconnu.');
+        const pay = Math.min(amt, pr.loanBalance);
+        const ira = round(pay * 0.03);
+        if (pay + ira > p.cash) fail('Pas assez de trésorerie (pénalités de 3 % incluses).');
+        const ratio = (pr.loanBalance - pay) / pr.loanBalance;
+        p.cash -= pay + ira;
+        pr.loanBalance -= pay;
+        pr.loanPayment = round(pr.loanPayment * ratio);
+        log(s, `${p.name} rembourse ${fmt(pay)} du crédit de « ${pr.name} » (pénalités ${fmt(ira)}).`, p.id);
+        return;
+      }
+      const d = p.debts.find((x) => x.id === a.debtId) ?? fail('Dette inconnue.');
+      const pay = Math.min(amt, d.balance);
+      const ira = d.kind === 'immo_rp' ? round(pay * 0.03) : 0;
+      if (pay + ira > p.cash) fail('Pas assez de trésorerie.');
+      p.cash -= ira;
+      payDebt(s, p, d, pay);
+      log(s, `${p.name} rembourse ${fmt(pay)} sur « ${d.label} ».`, p.id);
+      return;
+    }
+    case 'toggle_insurance':
+      p.insurance = !p.insurance;
+      log(s, `${p.name} ${p.insurance ? 'souscrit' : 'résilie'} la prévoyance.`, p.id);
+      return;
+    case 'toggle_gli': {
+      const pr = p.properties.find((x) => x.id === a.propertyId) ?? fail('Bien inconnu.');
+      pr.insured = !pr.insured;
+      return;
+    }
+    case 'offer_loan': {
+      const to = playerById(s, a.to) ?? fail('Joueur inconnu.');
+      if (to.id === p.id) fail('On ne se prête pas à soi-même.');
+      const amt = Math.round(a.amount);
+      if (amt <= 0 || amt > p.cash) fail('Montant invalide.');
+      if (!(a.annualRate >= 0 && a.annualRate <= 0.3)) fail('Taux entre 0 et 30 %.');
+      const months = Math.round(a.months);
+      if (months < 2 || months > 48) fail('Durée entre 2 et 48 mois.');
+      s.offers = s.offers.filter((o) => !(o.from === p.id && o.to === to.id));
+      s.offers.push({ id: `o${s.seq}`, type: 'loan', from: p.id, to: to.id, amount: amt, annualRate: a.annualRate, months });
+      log(s, `🤝 ${p.name} propose de prêter ${fmt(amt)} à ${to.name} (${(a.annualRate * 100).toFixed(1)} %, ${months} mois).`, p.id);
+      return;
+    }
+    case 'answer_offer': {
+      const o = s.offers.find((x) => x.id === a.offerId) ?? fail('Offre expirée.');
+      if (o.to !== p.id) fail('Cette offre ne vous est pas destinée.');
+      s.offers = s.offers.filter((x) => x !== o);
+      if (!a.accept) { log(s, `${p.name} décline le prêt.`, p.id); return; }
+      const lender = playerById(s, o.from)!;
+      if (lender.cash < o.amount) fail(`${lender.name} n'a plus assez de trésorerie.`);
+      lender.cash -= o.amount;
+      p.cash += o.amount;
+      p.debts.push({ id: `pj${s.seq}`, label: `Prêt de ${lender.name}`, kind: 'joueur', balance: o.amount, payment: round(payment(o.amount, o.annualRate, o.months)), annualRate: o.annualRate, creditorId: lender.id });
+      log(s, `🤝 ${p.name} accepte le prêt de ${fmt(o.amount)} de ${lender.name}.`, p.id, 'good');
+      return;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- automate (robots et délais dépassés)
+
+/** Joue à la place d'un joueur : stratégie simple pour un robot, choix prudent pour un humain absent. */
+export function autoPlay(s: GameState, pid: string, smart: boolean) {
+  const p = playerById(s, pid)!;
+  const pd = s.pending;
+  const tryRun = (a: Action) => { try { dispatchAs(s, p, a); return true; } catch (e) { if (e instanceof GameError) return false; throw e; } };
+  switch (pd.kind) {
+    case 'roll': return tryRun({ type: 'roll', dice: 2 });
+    case 'choose_deal': return tryRun({ type: 'pick_deal', size: smart && p.cash > 25000 ? 'big' : 'small' });
+    case 'deal': {
+      if (smart) {
+        const choice = botDeal(s, p, dealById(pd.cardId));
+        if (choice && tryRun(choice)) return true;
+      }
+      return tryRun({ type: 'pass' });
+    }
+    case 'auction': {
+      let amount: number | null = null;
+      if (smart && botDeal(s, p, dealById(pd.cardId))) amount = Math.min(500, Math.floor(p.cash * 0.03));
+      return tryRun({ type: 'bid', amount });
+    }
+    case 'market': {
+      const ids = smart ? marketEligible(s, p, pd.cardId).filter((e) => e.net > 60000).map((e) => e.id) : [];
+      return tryRun({ type: 'market_sell', ids });
+    }
+    case 'choice': {
+      const card = choiceById(pd.cardId);
+      const order = [card.botPick ?? 0, ...card.options.map((_, i) => i)];
+      for (const o of smart ? order : [card.options.length - 1, ...order]) if (tryRun({ type: 'choose', option: o })) return true;
+      return false;
+    }
+    case 'large_business': {
+      const cell = LARGE[pd.cell] as LargeBusiness;
+      if (smart && p.cash >= cell.cost && (!cell.dice || p.cash > 3 * cell.cost)) return tryRun({ type: 'buy' });
+      return tryRun({ type: 'pass' });
+    }
+    case 'large_dream':
+      if (p.cash >= dreamCost(s, p)) return tryRun({ type: 'buy' });
+      return tryRun({ type: 'pass' });
+    case 'end': {
+      if (smart) {
+        const rev = p.debts.find((d) => d.kind === 'revolving');
+        if (rev && p.cash > rev.balance + 1500) tryRun({ type: 'repay', debtId: rev.id, amount: rev.balance });
+        for (const h of p.holdings.slice()) {
+          if (h.symbol !== 'SCPI' && s.economy.prices[h.symbol] >= h.avgPrice * 1.6) tryRun({ type: 'trade', symbol: h.symbol, qty: -h.qty });
+        }
+        // Trésorerie qui dort : une partie part en SCPI.
+        if (p.ring === 'manege' && p.cash > 25000) {
+          const qty = Math.floor(((p.cash - 15000) * 0.5) / s.economy.prices.SCPI);
+          if (qty > 0) tryRun({ type: 'trade', symbol: 'SCPI', qty });
+        }
+      }
+      return tryRun({ type: 'end_turn' });
+    }
+  }
+}
+
+function dispatchAs(s: GameState, p: Player, a: Action) {
+  if (isFreeAction(a)) freeAction(s, p, a);
+  else turnAction(s, p, a);
+}
+
+function botDeal(s: GameState, p: Player, card: DealCard): Action | null {
+  const reserve = 1000;
+  if (card.type === 'property') {
+    for (const ch of ['min', 'moitie', 'comptant'] as ApportChoice[]) {
+      const q = quoteProperty(s, p, card, ch);
+      const taxedFlow = q.flow - (card.property!.regime === 'lmnp' ? 0 : card.property!.rent * 0.7 * 0.3);
+      if (q.allowed && p.cash - q.cashNeeded >= reserve && taxedFlow > 40) return { type: 'buy', apport: ch };
+    }
+    return null;
+  }
+  if (card.type === 'business') {
+    const b = card.business!;
+    return p.cash - b.cost >= reserve && b.cashflow / b.cost >= 0.015 ? { type: 'buy' } : null;
+  }
+  const sym = card.stock!.symbol;
+  const price = s.economy.prices[sym];
+  if (card.type === 'scpi') {
+    const qty = Math.floor(((p.cash - 8000) * 0.5) / price);
+    return qty > 0 ? { type: 'buy', qty } : null;
+  }
+  const base = instrument(sym).price;
+  if (sym !== 'CRYPTO' && price <= base * 0.75) {
+    const qty = Math.floor((p.cash * 0.3) / price);
+    return qty > 0 ? { type: 'buy', qty } : null;
+  }
+  return null;
+}
+
+export { PHASES };

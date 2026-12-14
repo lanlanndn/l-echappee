@@ -1,0 +1,164 @@
+import { useState } from 'preact/hooks';
+import type { Action, GameState, Player } from '../engine/types';
+import { computeSheet, fmt, LIVRET_CAP, INSURANCE_COST, GLI_RATE, payment, CONSO_RATE, CONSO_MONTHS } from '../engine/finance';
+import { professionById } from '../engine/data/professions';
+import { DREAMS } from '../engine/data/board';
+import { INSTRUMENTS } from '../engine/data/instruments';
+import { dreamCost, quoteHoldingSale, FEE } from '../engine/game';
+import { pct } from './hooks';
+
+type Act = (a: Action) => Promise<void>;
+
+const Help = ({ text }: { text?: string }) => (text ? <span class="help" title={text}>ⓘ</span> : null);
+
+export function Sheet({ s, p, editable, act }: { s: GameState; p: Player; editable: boolean; act: Act }) {
+  const sh = computeSheet(p, s);
+  const prof = professionById(p.professionId);
+  const dream = DREAMS.find((d) => d.id === p.dreamId);
+  const [borrow, setBorrow] = useState(5000);
+  const [livret, setLivret] = useState(1000);
+
+  return (
+    <div class="col">
+      <div class="row">
+        <span class="dot" style={{ background: p.color }} />
+        <h2>{p.name}</h2>
+        <span class="pill">{prof?.emoji} {prof?.name}</span>
+        {p.unemployedTurns > 0 && <span class="pill bad">Au chômage</span>}
+        {p.children > 0 && <span class="pill">👶 × {p.children}</span>}
+      </div>
+      {dream && <p class="small muted">Projet de vie : {dream.icon} {dream.name} ({fmt(p.ring === 'large' ? dreamCost(s, p) : dream.cost)})</p>}
+
+      {p.ring === 'large' ? (
+        <div class="card">
+          <h3>🌊 Sur le Grand Large</h3>
+          <div class="facts">
+            <div><span>Trésorerie</span><b>{fmt(p.cash)}</b></div>
+            <div><span>Rente mensuelle</span><b class="good">{fmt(p.largeIncome)}</b></div>
+            <div><span>Objectif de rente</span><b>{fmt(p.largeStartIncome + s.settings.largeGoal)}</b></div>
+          </div>
+          <div class="meter" title="Progression vers l'objectif"><div style={{ width: `${Math.min(100, ((p.largeIncome - p.largeStartIncome) / s.settings.largeGoal) * 100)}%` }} /></div>
+          <p class="tiny">Gagnez en achetant votre projet de vie, ou en augmentant votre rente de {fmt(s.settings.largeGoal)} par mois.</p>
+        </div>
+      ) : (
+        <div class="card">
+          <div class="row"><h3>Liberté financière</h3><span class="spacer" /><b class="num">{pct(sh.ratio)}</b></div>
+          <div class="meter" style={{ margin: '8px 0' }}><div style={{ width: `${Math.min(100, sh.ratio * 100)}%` }} /></div>
+          <p class="small">Revenu passif net <b class="num">{fmt(sh.passiveNet)}</b> sur <b class="num">{fmt(sh.lifeExpenses)}</b> de dépenses hors impôts.
+            <Help text="Vous sortez du Manège dès que vos revenus passifs, après impôt, couvrent vos dépenses. Le salaire ne compte pas : il s'arrête quand vous arrêtez de travailler." /></p>
+          <div class="facts">
+            <div><span>Trésorerie</span><b>{fmt(p.cash)}</b></div>
+            <div><span>Flux mensuel</span><b class={sh.cashflow >= 0 ? 'good' : 'bad'}>{fmt(sh.cashflow)}</b></div>
+            <div><span>Patrimoine net</span><b>{fmt(sh.netWorth)}</b></div>
+            <div><span>Endettement</span><b class={sh.debtRatio > 0.35 ? 'bad' : ''}>{pct(sh.debtRatio)}</b></div>
+          </div>
+        </div>
+      )}
+
+      {p.ring === 'manege' && (
+        <table class="sheet">
+          <tbody>
+            <tr class="head"><td>Revenus mensuels</td><td /></tr>
+            {sh.incomes.map((l) => <tr><td>{l.label}<Help text={l.help} /></td><td class={`num ${l.amount < 0 ? 'bad' : ''}`}>{fmt(l.amount)}</td></tr>)}
+            <tr class="total"><td>Total des revenus</td><td class="num">{fmt(sh.totalIncome)}</td></tr>
+            <tr class="head"><td>Dépenses mensuelles</td><td /></tr>
+            {sh.expenses.map((l) => <tr><td>{l.label}<Help text={l.help} /></td><td class="num">{fmt(l.amount)}</td></tr>)}
+            <tr class="total"><td>Total des dépenses</td><td class="num">{fmt(sh.totalExpenses)}</td></tr>
+            <tr class="total"><td>Flux mensuel (épargne)</td><td class={`num ${sh.cashflow >= 0 ? 'good' : 'bad'}`}>{fmt(sh.cashflow)}</td></tr>
+            <tr class="head"><td>Actifs <Help text="Un actif met de l'argent dans votre poche." /></td><td /></tr>
+            {sh.assets.map((l) => <tr><td>{l.label}</td><td class="num">{fmt(l.amount)}</td></tr>)}
+            <tr class="head"><td>Passifs <Help text="Un passif sort de l'argent de votre poche." /></td><td /></tr>
+            {sh.liabilities.length ? sh.liabilities.map((l) => <tr><td>{l.label}</td><td class="num">{fmt(l.amount)}</td></tr>) : <tr><td class="muted">Aucune dette</td><td /></tr>}
+            <tr class="total"><td>Patrimoine net</td><td class="num">{fmt(sh.netWorth)}</td></tr>
+          </tbody>
+        </table>
+      )}
+
+      {editable && p.ring === 'manege' && (
+        <>
+          <div class="card col">
+            <h3>🏦 Banque</h3>
+            <div class="row">
+              <input class="w-num" type="number" step={1000} min={1000} value={borrow} onInput={(e) => setBorrow(+(e.target as HTMLInputElement).value)} />
+              <button onClick={() => act({ type: 'borrow', amount: borrow })}>Emprunter</button>
+              <span class="tiny">Prêt personnel à 8 % sur 3 ans : {fmt(payment(Math.round(borrow / 1000) * 1000, CONSO_RATE, CONSO_MONTHS))}/mois</span>
+            </div>
+            {p.debts.length > 0 && <b class="small">Rembourser par anticipation</b>}
+            {p.debts.map((d) => (
+              <div class="row small">
+                <span>{d.label} : {fmt(d.balance)} restants{d.kind === 'immo_rp' ? ' (pénalités 3 %)' : ''}</span>
+                <span class="spacer" />
+                <button class="sm" disabled={p.cash < 1000} onClick={() => act({ type: 'repay', debtId: d.id, amount: Math.min(1000, d.balance) })}>−1 000 €</button>
+                <button class="sm" disabled={p.cash < d.balance} onClick={() => act({ type: 'repay', debtId: d.id, amount: d.balance })}>Tout</button>
+              </div>
+            ))}
+            {p.properties.filter((pr) => pr.loanBalance > 0).map((pr) => (
+              <div class="row small">
+                <span>Crédit « {pr.name} » : {fmt(pr.loanBalance)} (pénalités 3 %)</span>
+                <span class="spacer" />
+                <button class="sm" disabled={p.cash < 5150} onClick={() => act({ type: 'repay', debtId: 'prop:' + pr.id, amount: 5000 })}>−5 000 €</button>
+              </div>
+            ))}
+          </div>
+          <div class="card col">
+            <h3>🛡️ Épargne et protection</h3>
+            <div class="row small">
+              <span>Livret A : <b>{fmt(p.livretA)}</b> à {(s.economy.livretRate * 100).toFixed(1).replace('.', ',')} % (plafond {fmt(LIVRET_CAP)})</span>
+            </div>
+            <div class="row">
+              <input class="w-num" type="number" step={500} min={0} value={livret} onInput={(e) => setLivret(+(e.target as HTMLInputElement).value)} />
+              <button onClick={() => act({ type: 'livret', amount: livret })}>Déposer</button>
+              <button onClick={() => act({ type: 'livret', amount: -Math.min(livret, p.livretA) })} disabled={!p.livretA}>Retirer</button>
+            </div>
+            <label class="row small" style={{ cursor: 'pointer' }}>
+              <input type="checkbox" checked={p.insurance} onChange={() => act({ type: 'toggle_insurance' })} />
+              Prévoyance et mutuelle renforcée ({INSURANCE_COST} €/mois) : 80 % des imprévus de santé remboursés
+            </label>
+            {p.properties.map((pr) => (
+              <label class="row small" style={{ cursor: 'pointer' }}>
+                <input type="checkbox" checked={pr.insured} onChange={() => act({ type: 'toggle_gli', propertyId: pr.id })} />
+                Garantie loyers impayés sur « {pr.name} » ({fmt(pr.rent * GLI_RATE)}/mois)
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function Market({ s, p, act }: { s: GameState; p: Player | undefined; act: Act }) {
+  const [qty, setQty] = useState<Record<string, number>>({});
+  return (
+    <div class="col">
+      <p class="small muted">Les cours bougent chaque mois selon la conjoncture. Vous pouvez acheter et vendre à tout moment. Frais : 0,5 %. Impôt sur les plus-values : 30 % (17,2 % dans le PEA).</p>
+      {INSTRUMENTS.map((inst) => {
+        const price = s.economy.prices[inst.symbol];
+        const h = p?.holdings.find((x) => x.symbol === inst.symbol);
+        const q = qty[inst.symbol] ?? (inst.kind === 'scpi' ? 10 : 10);
+        const sale = h ? quoteHoldingSale(s, p!, inst.symbol, Math.min(q, h.qty)) : null;
+        const div = s.economy.dividends[inst.symbol];
+        return (
+          <div class="stock-row">
+            <div>
+              <b>{inst.name}</b> <span class="tiny">{inst.pea ? 'PEA' : inst.kind === 'scpi' ? 'SCPI' : 'Compte-titres'}</span>
+              <div class="small"><span class="num">{price.toLocaleString('fr-FR')} €</span>{div > 0 && <span class="muted"> · revenu {(div * 12 / price * 100).toFixed(1).replace('.', ',')} %/an</span>} <span class="tiny">({inst.range.join('–')} € d'habitude)</span></div>
+              {h && <div class="small">Vous : {h.qty} titres, prix moyen {h.avgPrice.toFixed(2).replace('.', ',')} € <span class={price >= h.avgPrice ? 'good' : 'bad'}>({price >= h.avgPrice ? '+' : ''}{((price / h.avgPrice - 1) * 100).toFixed(0)} %)</span></div>}
+              <div class="tiny">{inst.help}</div>
+            </div>
+            {p && !p.eliminated && (
+              <div class="col" style={{ alignItems: 'flex-end' }}>
+                <input class="w-num" type="number" min={1} value={q} onInput={(e) => setQty({ ...qty, [inst.symbol]: Math.max(1, Math.floor(+(e.target as HTMLInputElement).value)) })} />
+                <div class="row">
+                  <button class="sm" disabled={p.cash < q * price * (1 + FEE)} onClick={() => act({ type: 'trade', symbol: inst.symbol, qty: q })}>Acheter</button>
+                  <button class="sm" disabled={!h} onClick={() => act({ type: 'trade', symbol: inst.symbol, qty: -Math.min(q, h!.qty) })}>Vendre</button>
+                </div>
+                {sale && <span class="tiny">Vente : {fmt(sale.net)} net</span>}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

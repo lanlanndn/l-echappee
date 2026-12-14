@@ -1,0 +1,74 @@
+# 🧭 L'Échappée
+
+Un jeu de plateau en ligne, de 2 à 4 joueurs, pour apprendre la liberté financière avec les règles de l'économie française. Une partie dure environ 45 minutes.
+
+On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateur de la personne qui crée la salle héberge la partie, et les autres s'y connectent en pair-à-pair (WebRTC via PeerJS).
+
+## Le jeu en bref
+
+- **Le Manège** : chaque trimestre, vous touchez votre paie, puis vous lancez le dé. Les cases proposent des opportunités (immobilier, entreprises, bourse, SCPI), des marchés, des imprévus, des événements de vie, la banque, la formation, le chômage, les dons et les naissances.
+- **Sortie du Manège** : vous sortez quand votre revenu passif net d'impôt couvre vos dépenses de vie. Vous partez alors sur **le Grand Large**.
+- **Victoire** : acheter votre projet de vie, ou augmenter votre rente de 20 000 €/mois. À défaut, la partie s'arrête au temps limite et le meilleur ratio de liberté gagne.
+
+### Les systèmes réalistes
+
+- **Crédit immobilier** : 20 ans, au taux du moment. La banque refuse au-delà de 35 % d'endettement (règle du HCSF), avec 70 % des loyers comptés comme revenus. Frais de notaire de 7,5 %. Apport au choix.
+- **Fiscalité** :
+  - impôt sur le revenu par tranches, avec quotient familial ;
+  - flat tax de 30 % ;
+  - PEA ;
+  - micro-foncier ;
+  - LMNP ;
+  - plus-values immobilières.
+- **Conjoncture commune** : expansion, surchauffe, récession, reprise. Elle fait bouger les taux, la bourse, l'immobilier et le chômage, et des indicateurs avancés l'annoncent à l'avance.
+- **Inflation annuelle** : les loyers sont indexés sur l'IRL et les salaires suivent partiellement.
+- **Découvert renouvelable à 19 %** si un paiement n'est pas couvert, puis surendettement.
+- **Autres systèmes** : chômage indemnisé (ARE), formation, livret A, prévoyance, garantie loyers impayés, DPE.
+- **Entre joueurs** : enchères sur les affaires refusées, prêts entre joueurs, chat.
+- **Pédagogie** : un bilan de fin de partie avec graphiques, et le simulateur « Ma vraie vie ».
+
+## Jouer
+
+1. Ouvrez le site, entrez un prénom, puis cliquez sur **Créer une salle**.
+2. Envoyez le lien d'invitation (ou le code à 5 lettres) à vos amis.
+3. Ajoutez des robots si vous êtes moins de 4, choisissez vos projets de vie, puis lancez la partie.
+
+**Conseils pour l'hôte :**
+- Gardez l'onglet du jeu **ouvert et visible** pendant la partie. Un onglet en arrière-plan est ralenti par le navigateur.
+- Si vous rechargez la page ou fermez l'onglet, cliquez sur « Reprendre la partie » : elle est sauvegardée dans votre navigateur.
+- Les autres joueurs se reconnectent automatiquement.
+
+Certains réseaux très fermés (réseau d'entreprise, quelques forfaits 4G) bloquent la connexion directe. Il faut alors un relais TURN, par exemple l'offre gratuite de Metered. Pour le configurer, exécutez ceci dans la console du navigateur :
+
+```js
+localStorage.setItem('echappee-turn', JSON.stringify([{ urls: 'turn:…', username: '…', credential: '…' }]))
+```
+
+## Développement
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+```bash
+npm test
+```
+
+```bash
+npm run build
+```
+
+- Pour simuler plusieurs joueurs dans un même navigateur, ajoutez `?profil=nom` à l'adresse, avec un nom différent par onglet.
+- Le moteur (`src/engine/`) est pur et déterministe : `applyAction(état, joueur, action)`. Les tests lancent 300 parties de robots pour vérifier l'équilibrage.
+
+## Hébergement gratuit sur GitHub Pages
+
+1. Créez un dépôt sur GitHub et poussez ce dossier sur la branche `main`.
+2. Dans le dépôt, ouvrez **Settings → Pages → Source** et choisissez **GitHub Actions**.
+3. À chaque push, le workflow `.github/workflows/deploy.yml` teste, construit et publie le site à l'adresse `https://<utilisateur>.github.io/<dépôt>/`.
+
+Le service de mise en relation est le serveur public et gratuit de PeerJS. Aucune donnée de jeu n'y transite : seule la poignée de main WebRTC passe par lui.

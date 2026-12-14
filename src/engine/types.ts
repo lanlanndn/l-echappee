@@ -1,0 +1,192 @@
+// Types du moteur de « L'Échappée ».
+// L'état est un objet JSON simple : il se sérialise tel quel pour le réseau et la sauvegarde.
+
+export type Ring = 'manege' | 'large';
+export type EcoPhase = 'expansion' | 'surchauffe' | 'recession' | 'reprise';
+export type Regime = 'nu' | 'lmnp' | 'pro';
+export type ApportChoice = 'min' | 'moitie' | 'comptant';
+
+export interface Debt {
+  id: string;
+  label: string;
+  kind: 'immo_rp' | 'etudiant' | 'auto' | 'conso' | 'revolving' | 'joueur';
+  balance: number;
+  payment: number; // mensualité
+  annualRate: number; // ex. 0.035
+  creditorId?: string; // prêt entre joueurs
+}
+
+export interface Property {
+  id: string;
+  cardId: string;
+  name: string;
+  kind: string; // 'studio' | 't2' | 'parking' | 'immeuble' | 'commerce' | ...
+  price: number; // prix d'achat
+  purchaseIndex: number; // indice immobilier au moment de l'achat
+  rent: number; // loyer mensuel
+  charges: number; // charges, taxe foncière, entretien (mensualisé)
+  regime: Regime;
+  dpe: string; // A..G
+  loanBalance: number;
+  loanPayment: number;
+  loanRate: number;
+  insured: boolean; // garantie loyers impayés (GLI)
+  vacantMonths: number; // mois restants sans loyer
+  banned: boolean; // passoire interdite à la location
+  share: number; // 1 = 100 % (co-investissement futur)
+}
+
+export interface Holding {
+  symbol: string;
+  qty: number;
+  avgPrice: number;
+}
+
+export interface Business {
+  id: string;
+  name: string;
+  invested: number;
+  cashflow: number;
+  ring: Ring;
+}
+
+export interface Player {
+  id: string;
+  name: string;
+  color: string;
+  isBot: boolean;
+  connected: boolean;
+  professionId: string;
+  ring: Ring;
+  pos: number;
+  cash: number;
+  salary: number;
+  otherIncome: number; // allocations familiales
+  housingRent: number; // loyer de la résidence principale (0 si propriétaire)
+  lifeCost: number; // dépenses de vie courante
+  extraCost: number; // abonnements et habitudes ajoutés en cours de partie
+  childCost: number;
+  children: number;
+  insurance: boolean; // prévoyance / mutuelle renforcée
+  debts: Debt[];
+  properties: Property[];
+  holdings: Holding[];
+  livretA: number;
+  businesses: Business[];
+  loansGiven: { debtorId: string; debtId: string }[];
+  unemployedTurns: number;
+  skipTurns: number;
+  charityTurns: number; // Manège : tours à 2 dés
+  largeDice: number; // Grand Large : nombre de dés choisi (1 à 3)
+  taxCredit: number; // réduction d'impôt à toucher en fin d'année
+  dreamId: string | null;
+  dreamBought: boolean;
+  largeStartIncome: number;
+  largeIncome: number; // rente mensuelle sur le Grand Large
+  eliminated: boolean;
+  monthsPlayed: number;
+  stats: { bestDeal: string; bestDealValue: number; worstHit: string; worstHitValue: number };
+}
+
+export interface Economy {
+  phase: EcoPhase;
+  monthsInPhase: number;
+  phaseLength: number;
+  hint: string | null;
+  mortgageRate: number; // taux du crédit immobilier sur 20 ans
+  livretRate: number;
+  inflation: number; // annuelle
+  reIndex: number; // indice des prix immobiliers (1 = départ)
+  prices: Record<string, number>;
+  dividends: Record<string, number>; // dividende mensuel brut par titre
+}
+
+export interface LogEntry {
+  m: number; // mois
+  t: string;
+  p?: string; // joueur concerné
+  tone?: 'good' | 'bad' | 'info';
+}
+
+export type Pending =
+  | { kind: 'roll' }
+  | { kind: 'choose_deal' }
+  | { kind: 'deal'; cardId: string; size: 'small' | 'big'; buyer: string; fromAuction?: boolean }
+  | { kind: 'auction'; cardId: string; seller: string; bidders: string[]; bids: Record<string, number | null> }
+  | { kind: 'market'; cardId: string; waiting: string[] }
+  | { kind: 'choice'; cardId: string; source: 'vie' | 'cell' }
+  | { kind: 'large_business'; cell: number }
+  | { kind: 'large_dream'; cell: number }
+  | { kind: 'end' };
+
+export interface Offer {
+  id: string;
+  type: 'loan';
+  from: string;
+  to: string;
+  amount: number;
+  annualRate: number;
+  months: number;
+}
+
+export interface Snapshot {
+  m: number;
+  data: Record<string, { netWorth: number; passive: number; expenses: number; cash: number }>;
+}
+
+export interface Settings {
+  maxMonths: number;
+  turnSeconds: number;
+  largeGoal: number;
+}
+
+export interface GameState {
+  v: number;
+  phase: 'lobby' | 'playing' | 'ended';
+  hostId: string;
+  settings: Settings;
+  rng: number;
+  players: Player[];
+  order: string[];
+  current: number; // index dans order
+  month: number; // tours complets écoulés
+  pending: Pending;
+  lastRoll: number[];
+  decks: Record<string, string[]>;
+  economy: Economy;
+  largeOwners: Record<number, string>; // case → propriétaire
+  dreamMarks: Record<string, string[]>; // projet → joueurs ayant « gêné »
+  offers: Offer[];
+  log: LogEntry[];
+  history: Snapshot[];
+  winner: string | null;
+  winReason: string;
+  deadline: number; // horodatage fixé par l'hôte (0 = aucun)
+  seq: number; // numéro de version de l'état
+  toast: { id: number; title: string; text: string; who?: string } | null;
+}
+
+export type Action =
+  | { type: 'join'; name: string; color: string; bot?: boolean }
+  | { type: 'leave' }
+  | { type: 'settings'; settings: Partial<Settings> }
+  | { type: 'start' }
+  | { type: 'dream'; dreamId: string }
+  | { type: 'roll'; dice?: number }
+  | { type: 'pick_deal'; size: 'small' | 'big' }
+  | { type: 'buy'; apport?: ApportChoice; qty?: number }
+  | { type: 'pass' }
+  | { type: 'bid'; amount: number | null }
+  | { type: 'market_sell'; ids: string[] }
+  | { type: 'choose'; option: number }
+  | { type: 'trade'; symbol: string; qty: number } // qty > 0 achat, < 0 vente
+  | { type: 'livret'; amount: number } // > 0 dépôt, < 0 retrait
+  | { type: 'borrow'; amount: number }
+  | { type: 'repay'; debtId: string; amount: number }
+  | { type: 'toggle_insurance' }
+  | { type: 'toggle_gli'; propertyId: string }
+  | { type: 'offer_loan'; to: string; amount: number; annualRate: number; months: number }
+  | { type: 'answer_offer'; offerId: string; accept: boolean }
+  | { type: 'end_turn' }
+  | { type: 'timeout' }
+  | { type: 'set_connected'; playerId: string; connected: boolean };
