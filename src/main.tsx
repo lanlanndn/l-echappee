@@ -2,13 +2,15 @@ import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import './style.css';
 import { COLORS } from './engine/game';
-import { HostSession, GuestSession, localPlayerId, randomCode, savedHostGame, forgetHostGame, type Session } from './net/session';
+import { HostSession, GuestSession, localPlayerId, randomCode, savedHostGame, forgetHostGame, adoptRelayFromUrl, type Session } from './net/session';
+import { RelaySettings } from './ui/Relay';
 import { Game } from './ui/Game';
 import { Rules, RealLife } from './ui/Panels';
 import { applyAppearance, AppearancePicker } from './ui/theme';
 import { Glyph } from './ui/icons';
 
 applyAppearance();
+adoptRelayFromUrl();
 
 const read = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const write = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
@@ -102,6 +104,7 @@ function Home({ onStart }: { onStart: (s: Session) => void }) {
         <button class="ghost" onClick={() => setModal('rules')}>Lire les règles</button>
         <button class="ghost" onClick={() => setModal('life')}>Simulateur « Ma vraie vie »</button>
       </div>
+      <RelaySettings />
       <div class="card home-appearance"><AppearancePicker /></div>
       {modal === 'rules' && <Rules onClose={() => setModal(null)} />}
       {modal === 'life' && <RealLife onClose={() => setModal(null)} />}

@@ -45,11 +45,14 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
 - Pour arrêter avant la fin, ouvrez le menu ⋯ puis **Terminer la partie**. Le joueur le plus avancé gagne et chacun voit le tableau des scores. En cas d'égalité, le meilleur patrimoine net l'emporte.
 - Un ami qui arrive après le lancement reprend la place d'un robot encore en course, avec sa fiche et ses biens. Gardez donc au moins un robot si vous attendez un retardataire. Sans robot libre, seuls les joueurs inscrits avant le lancement peuvent rejoindre.
 
-Certains réseaux très fermés (réseau d'entreprise, quelques forfaits 4G) bloquent la connexion directe. Il faut alors un relais TURN, par exemple l'offre gratuite de Metered. Pour le configurer, exécutez ceci dans la console du navigateur :
+**Un joueur reste bloqué sur « Connexion… » ?** Son réseau empêche la liaison directe entre appareils. Cela peut arriver même sur le même Wi-Fi, si la box bloque la communication entre appareils, et souvent en 4G. Il faut alors un relais TURN :
 
-```js
-localStorage.setItem('echappee-turn', JSON.stringify([{ urls: 'turn:…', username: '…', credential: '…' }]))
-```
+1. Créez un compte gratuit sur [metered.ca](https://www.metered.ca/stun-turn), rubrique TURN Server.
+2. Copiez le bloc d'identifiants (« ICE Servers Array »).
+3. Chez l'hôte, sur l'écran d'accueil, ouvrez **Relais de connexion**, collez le bloc et enregistrez. Faites-le **avant** de créer la salle.
+4. Le lien d'invitation contient alors le relais : les invités qui l'ouvrent n'ont rien à régler.
+
+Le relais ne transporte que les messages du jeu, quelques kilo-octets par tour.
 
 ## Développement
 
