@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Action, GameState } from '../engine/types';
 import type { Session } from '../net/session';
-import { playerById, turnLabel, waitingFor, COLORS } from '../engine/game';
+import { playerById, seatOf, turnLabel, waitingFor, COLORS } from '../engine/game';
 import { PHASES } from '../engine/economy';
 import { Board } from './Board';
 import { ActionPanel } from './ActionPanel';
@@ -16,7 +16,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   useSession(session);
   if (import.meta.env.DEV) (window as unknown as { __session: Session }).__session = session;
   const s = session.state;
-  const me = session.pid;
+  const me = s ? seatOf(s, session.pid) : session.pid;
   const [view, setViewRaw] = useState<View>('plateau');
   const [viewing, setViewing] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -65,7 +65,8 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
 
   const link = `${location.origin}${location.pathname}?salle=${session.code}`;
   const copy = () => navigator.clipboard?.writeText(link).then(() => { setErr(null); setMenu(false); setToast({ id: -1, title: 'Lien copié', text: link }); setTimeout(() => setToast(null), 2500); });
-  const leave = () => { setMenu(false); if (confirm(session.isHost ? 'Quitter ? La partie sera sauvegardée sur cet appareil, mais les autres ne pourront plus jouer tant que vous ne revenez pas.' : 'Quitter la partie ?')) onLeave(); };
+  const endGame = () => { setMenu(false); if (confirm('Terminer la partie maintenant ? Le joueur le plus avancé gagne, et chacun voit le tableau des scores.')) { setEndClosed(false); act({ type: 'end_game' }); } };
+  const leave = () => { setMenu(false); if (session.state?.phase === 'ended' || confirm(session.isHost ? 'Quitter ? La partie sera sauvegardée sur cet appareil, mais les autres ne pourront plus jouer tant que vous ne revenez pas.' : 'Quitter la partie ?')) onLeave(); };
 
   if (!s) {
     return (
@@ -117,7 +118,9 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
                 <button role="menuitem" onClick={() => { setMenu(false); setModal('life'); }}>Simulateur « Ma vraie vie »</button>
                 <div class="menu-info">{online ? '🟢' : '🟠'} {session.isHost ? 'Vous êtes l\'hôte : gardez cet onglet ouvert' : session.statusText}</div>
                 <AppearancePicker />
-                <button role="menuitem" class="danger" onClick={leave}>Quitter la partie</button>
+                {s.phase === 'ended' && endClosed && <button role="menuitem" onClick={() => { setMenu(false); setEndClosed(false); }}>Tableau des scores</button>}
+                {session.isHost && s.phase === 'playing' && <button role="menuitem" class="danger" onClick={endGame}>Terminer la partie</button>}
+                <button role="menuitem" class="danger" onClick={leave}>{s.phase === 'ended' ? 'Retour à l\'accueil' : 'Quitter la partie'}</button>
               </div>
             </>
           )}

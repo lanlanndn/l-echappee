@@ -3,7 +3,7 @@
 
 import Peer, { type DataConnection } from 'peerjs';
 import type { Action, GameState } from '../engine/types';
-import { applyAction, autoPlay, createGame, playerById, publicView, waitingFor } from '../engine/game';
+import { applyAction, autoPlay, createGame, playerById, publicView, seatOf, waitingFor } from '../engine/game';
 
 export const PROTOCOL = 1;
 const PREFIX = 'echappee-v1-';
@@ -185,7 +185,7 @@ export class HostSession extends Base {
     c.on('close', () => {
       if (!pid || this.conns.get(pid) !== c) return;
       this.conns.delete(pid);
-      if (this.state && playerById(this.state, pid)) {
+      if (this.state && playerById(this.state, seatOf(this.state, pid))) {
         const r = applyAction(this.state, this.pid, { type: 'set_connected', playerId: pid, connected: false });
         if (!r.error) this.commit(r.state);
       }
@@ -248,8 +248,8 @@ export class HostSession extends Base {
   private pushChat(pid: string, text: string) {
     const t = text.trim().slice(0, 300);
     if (!t) return;
-    const p = this.state && playerById(this.state, pid);
-    const msg: ChatMsg = { from: pid, name: p?.name ?? '?', text: t, at: Date.now() };
+    const p = this.state && playerById(this.state, seatOf(this.state, pid));
+    const msg: ChatMsg = { from: this.state ? seatOf(this.state, pid) : pid, name: p?.name ?? '?', text: t, at: Date.now() };
     this.chat = [...this.chat.slice(-60), msg];
     for (const c of this.conns.values()) if (c.open) c.send({ t: 'chat', msg } satisfies ToClient);
     this.emit();

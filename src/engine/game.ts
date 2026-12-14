@@ -101,13 +101,18 @@ export interface Result { state: GameState; error?: string }
 export function applyAction(state: GameState, actorId: string, action: Action): Result {
   const s: GameState = structuredClone(state);
   try {
-    dispatch(s, actorId, action);
+    dispatch(s, action.type === 'join' ? actorId : seatOf(s, actorId), action);
     s.seq++;
     return { state: s };
   } catch (e) {
     if (e instanceof GameError) return { state, error: e.message };
     throw e;
   }
+}
+
+/** Place occupée par cet appareil : son propre identifiant, ou la place de robot qu'il a reprise. */
+export function seatOf(s: GameState, pid: string): string {
+  return s.seats?.[pid] ?? pid;
 }
 
 /** Joueurs dont le jeu attend une décision. */
@@ -131,7 +136,7 @@ function dispatch(s: GameState, actorId: string, a: Action) {
   if (a.type === 'join') return join(s, actorId, a);
   if (a.type === 'set_connected') {
     if (actorId !== s.hostId) fail('Réservé à l\'hôte.');
-    const p = playerById(s, a.playerId);
+    const p = playerById(s, seatOf(s, a.playerId));
     if (p) p.connected = a.connected;
     return;
   }
@@ -145,6 +150,10 @@ function dispatch(s: GameState, actorId: string, a: Action) {
       if (s.phase !== 'playing') return;
     }
     return;
+  }
+  if (a.type === 'end_game') {
+    if (actorId !== s.hostId) fail('Seul l\'hôte peut terminer la partie.');
+    return endByTime(s, 'Partie arrêtée par l\'hôte');
   }
   const p = playerById(s, actorId) ?? fail('Joueur inconnu.');
   if (p.eliminated) fail('Vous êtes éliminé·e : vous pouvez regarder la partie.');
@@ -170,18 +179,32 @@ function join(s: GameState, actorId: string, a: Extract<Action, { type: 'join' }
     s.players.push(newPlayer(`bot-${n}`, a.name || `Robot ${n}`, COLORS.find((c) => !used.has(c)) ?? COLORS[0], true));
     return;
   }
-  const existing = playerById(s, actorId);
+  const existing = playerById(s, seatOf(s, actorId));
   if (existing) {
     existing.connected = true;
     if (s.phase === 'lobby') { existing.name = clean(a.name) || existing.name; if (a.color) existing.color = a.color; }
     return;
   }
-  if (s.phase !== 'lobby') fail('La partie a déjà commencé.');
+  if (s.phase === 'playing') return takeBotSeat(s, actorId, a);
+  if (s.phase !== 'lobby') fail('La partie est terminée.');
   if (s.players.length >= 4) fail('La salle est pleine (4 joueurs).');
   const used = new Set(s.players.map((p) => p.color));
   const color = a.color && !used.has(a.color) ? a.color : COLORS.find((c) => !used.has(c)) ?? COLORS[0];
   s.players.push(newPlayer(actorId, clean(a.name) || 'Joueur', color, false));
   log(s, `${clean(a.name) || 'Un joueur'} rejoint la salle.`);
+}
+
+/** Arrivée en cours de partie : le nouveau joueur reprend la place (et la fiche) d'un robot encore en course. */
+function takeBotSeat(s: GameState, actorId: string, a: Extract<Action, { type: 'join' }>) {
+  const bot = s.players.find((p) => p.isBot && !p.eliminated)
+    ?? fail('La partie a déjà commencé et aucun robot n\'est libre : seuls les joueurs inscrits avant le lancement peuvent la rejoindre.');
+  const was = bot.name;
+  bot.isBot = false;
+  bot.connected = true;
+  bot.name = clean(a.name) || bot.name;
+  s.seats = { ...s.seats, [actorId]: bot.id };
+  log(s, `${bot.name} arrive en cours de partie et reprend la place de ${was}.`, bot.id);
+  toast(s, 'Nouveau joueur', `${bot.name} reprend la place de ${was}, avec sa fiche et ses biens.`, bot.id);
 }
 
 const clean = (n: string) => (n ?? '').replace(/[<>]/g, '').trim().slice(0, 18);
@@ -444,12 +467,22 @@ export function score(p: Player, s: GameState): number {
   return computeSheet(p, s).ratio;
 }
 
-function endByTime(s: GameState) {
-  const ranked = s.players.slice().sort((a, b) => score(b, s) - score(a, s));
+/** Classement de fin de partie : avancement (Grand Large, puis ratio de liberté), puis patrimoine net. */
+export function ranking(s: GameState): Player[] {
+  const worth = (p: Player) => computeSheet(p, s).netWorth;
+  return s.players.slice().sort((a, b) => score(b, s) - score(a, s) || worth(b) - worth(a));
+}
+
+function endByTime(s: GameState, prefix = 'Temps écoulé') {
+  const ranked = ranking(s);
   const w = ranked[0];
-  const why = w.ring === 'large'
-    ? `Temps écoulé : ${w.name} est le plus avancé sur le Grand Large.`
-    : `Temps écoulé : ${w.name} a le meilleur ratio de liberté (${Math.round(score(w, s) * 100)} % des dépenses couvertes par le revenu passif).`;
+  if (w.eliminated) return endGame(s, null, `${prefix} : tous les joueurs sont en faillite.`);
+  const tie = ranked.length > 1 && score(ranked[1], s) === score(w, s);
+  const why = tie
+    ? `${prefix} : à liberté égale, ${w.name} a le meilleur patrimoine net (${fmt(computeSheet(w, s).netWorth)}).`
+    : w.ring === 'large'
+    ? `${prefix} : ${w.name} est le plus avancé sur le Grand Large.`
+    : `${prefix} : ${w.name} a le meilleur ratio de liberté (${Math.round(score(w, s) * 100)} % des dépenses couvertes par le revenu passif).`;
   endGame(s, w.id, why);
 }
 
