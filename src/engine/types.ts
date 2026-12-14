@@ -144,6 +144,7 @@ export interface GameState {
   v: number;
   phase: 'lobby' | 'playing' | 'ended';
   hostId: string;
+  seats?: Record<string, string>; // appareil arrivé en cours de partie → place de robot reprise
   settings: Settings;
   rng: number;
   players: Player[];
@@ -189,4 +190,5 @@ export type Action =
   | { type: 'answer_offer'; offerId: string; accept: boolean }
   | { type: 'end_turn' }
   | { type: 'timeout' }
+  | { type: 'end_game' }
   | { type: 'set_connected'; playerId: string; connected: boolean };

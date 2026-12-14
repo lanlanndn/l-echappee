@@ -42,6 +42,8 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
 - Gardez l'onglet du jeu **ouvert et visible** pendant la partie. Un onglet en arrière-plan est ralenti par le navigateur.
 - Si vous rechargez la page ou fermez l'onglet, cliquez sur « Reprendre la partie » : elle est sauvegardée dans votre navigateur.
 - Les autres joueurs se reconnectent automatiquement.
+- Pour arrêter avant la fin, ouvrez le menu ⋯ puis **Terminer la partie**. Le joueur le plus avancé gagne et chacun voit le tableau des scores. En cas d'égalité, le meilleur patrimoine net l'emporte.
+- Un ami qui arrive après le lancement reprend la place d'un robot encore en course, avec sa fiche et ses biens. Gardez donc au moins un robot si vous attendez un retardataire. Sans robot libre, seuls les joueurs inscrits avant le lancement peuvent rejoindre.
 
 Certains réseaux très fermés (réseau d'entreprise, quelques forfaits 4G) bloquent la connexion directe. Il faut alors un relais TURN, par exemple l'offre gratuite de Metered. Pour le configurer, exécutez ceci dans la console du navigateur :
 

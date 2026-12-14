@@ -3,7 +3,7 @@ import type { Action, GameState, Player } from '../engine/types';
 import { computeSheet, fmt } from '../engine/finance';
 import { professionById } from '../engine/data/professions';
 import { DREAMS } from '../engine/data/board';
-import { playerById, score, turnLabel } from '../engine/game';
+import { playerById, ranking, turnLabel } from '../engine/game';
 import type { ChatMsg } from '../net/session';
 import { pct } from './hooks';
 
@@ -136,7 +136,7 @@ function LineChart({ s, field, title }: { s: GameState; field: 'netWorth' | 'pas
 }
 
 export function EndScreen({ s, onClose }: { s: GameState; onClose: () => void }) {
-  const ranked = s.players.slice().sort((a, b) => score(b, s) - score(a, s));
+  const ranked = ranking(s);
   const w = s.winner ? playerById(s, s.winner) : null;
   return (
     <div class="modal-back">
@@ -182,7 +182,7 @@ export function Rules({ onClose }: { onClose: () => void }) {
         <ul>
           <li>Sortir du Manège : votre <b>revenu passif net d'impôt</b> couvre vos <b>dépenses</b>. Vous rejoignez alors le Grand Large avec un capital de 100 fois votre revenu passif.</li>
           <li>Sur le Grand Large, gagnez en achetant votre <b>projet de vie</b>, ou en augmentant votre rente de l'objectif fixé (20 000 €/mois par défaut).</li>
-          <li>Si le temps imparti s'écoule, le joueur le plus avancé gagne : d'abord le Grand Large, puis le meilleur ratio de liberté.</li>
+          <li>Si le temps imparti s'écoule, ou si l'hôte termine la partie, le joueur le plus avancé gagne : d'abord le Grand Large, puis le meilleur ratio de liberté, puis le meilleur patrimoine net.</li>
         </ul>
         <h3>Un tour = un trimestre</h3>
         <ul>
@@ -190,6 +190,7 @@ export function Rules({ onClose }: { onClose: () => void }) {
           <li>Lancez le dé et appliquez la case : 💡 Opportunité, 📈 Marché, 💸 Imprévu, 🎲 Vie, 👶 Bébé, 📉 Chômage, 🤝 Don, 🏦 Banque ou 🎓 Formation.</li>
           <li>Ensuite, vous pouvez agir librement (bourse, livret A, emprunt, remboursement, assurances), puis vous finissez votre tour.</li>
           <li>Un minuteur fait passer automatiquement les décisions facultatives si un joueur s'absente.</li>
+          <li>Un joueur qui arrive en cours de partie reprend la place d'un robot, avec sa fiche et ses biens.</li>
         </ul>
         <h3>Ce qui change de la vraie vie… et ce qui n'en change pas</h3>
         <ul>
