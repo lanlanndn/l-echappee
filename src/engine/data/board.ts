@@ -17,7 +17,7 @@ export const MANEGE_INFO: Record<ManegeCell, { label: string; icon: string; colo
   vie: { label: 'Vie', icon: '🎲', color: '#C98A1E', help: 'Un événement de vie, souvent avec un choix à faire.' },
   bebe: { label: 'Bébé', icon: '👶', color: '#C98A1E', help: 'Un enfant de plus (3 au maximum) : dépenses en hausse, impôt en baisse (quotient familial).' },
   chomage: { label: 'Chômage', icon: '📉', color: '#6B6F76', help: 'Perte d\'emploi : vous touchez l\'ARE (≈ 72 % du net) pendant 6 mois, 9 en récession.' },
-  don: { label: 'Don', icon: '🤝', color: '#6F5B8C', help: 'Donnez 10 % de vos revenus : 66 % vous reviennent en réduction d\'impôt et vous lancez 2 dés pendant 3 tours.' },
+  don: { label: 'Don', icon: '🤝', color: '#6F5B8C', help: 'Donnez 10 % de vos revenus : 66 % vous reviennent en réduction d\'impôt (dans la limite de votre impôt), et pendant 3 tours vous choisissez 1 ou 2 dés pour viser une case.' },
   banque: { label: 'Banque', icon: '🏦', color: '#6F5B8C', help: 'Rendez-vous avec votre conseiller : renégociez vos crédits si les taux ont baissé.' },
   formation: { label: 'Formation', icon: '🎓', color: '#6F5B8C', help: 'Investissez en vous-même : +7 % de salaire, le CPF paie une partie.' },
 };
@@ -63,8 +63,8 @@ export const LARGE: LargeCell[] = [
 
 export const LARGE_EVENT_INFO: Record<LargeEvent['kind'], { label: string; icon: string; help: string }> = {
   don: { label: 'Mécénat', icon: '🤝', help: 'Donnez 10 % de votre rente mensuelle : vous choisirez ensuite 1, 2 ou 3 dés à chaque tour.' },
-  controle: { label: 'Contrôle fiscal', icon: '🧾', help: 'Redressement : vous payez 25 % de votre trésorerie.' },
-  proces: { label: 'Procès', icon: '⚖️', help: 'Un litige commercial tourne mal : vous payez 30 % de votre trésorerie.' },
-  divorce: { label: 'Divorce', icon: '💔', help: 'Partage de la communauté : vous perdez 50 % de votre trésorerie.' },
-  krach: { label: 'Krach', icon: '📉', help: 'Krach boursier : votre trésorerie placée perd 20 %.' },
+  controle: { label: 'Contrôle fiscal', icon: '🧾', help: 'Redressement : vous perdez 20 % de votre patrimoine liquide (trésorerie, livret A et titres).' },
+  proces: { label: 'Procès', icon: '⚖️', help: 'Un litige commercial tourne mal : vous perdez 25 % de votre patrimoine liquide.' },
+  divorce: { label: 'Divorce', icon: '💔', help: 'Partage de la communauté : vous perdez 40 % de votre patrimoine liquide.' },
+  krach: { label: 'Krach', icon: '📉', help: 'Krach boursier pour tout le monde : les actions perdent 20 %, les cryptos 40 %.' },
 };

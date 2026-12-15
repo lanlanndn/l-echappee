@@ -16,7 +16,14 @@ import {
 } from './finance';
 
 export const COLORS = ['#e63946', '#2a9d8f', '#e9c46a', '#6a4c93'];
-export const DEFAULT_SETTINGS: Settings = { maxMonths: 40, turnSeconds: 60, largeGoal: 20000 };
+export const DEFAULT_SETTINGS: Settings = { maxMonths: 40, turnSeconds: 60, largeGoal: 20000, sprint: 6 };
+
+/** Part du patrimoine liquide (trésorerie, livret A, titres) perdue sur les cases d'aléas du Grand Large. */
+export const LARGE_HITS = { controle: 0.2, proces: 0.25, divorce: 0.4 } as const;
+/** Une entreprise du Grand Large déjà possédée se rachète (OPA) à ce prix, payé à son propriétaire. */
+export const opaPrice = (cell: LargeBusiness) => round(Math.max(cell.cost, cell.cashflow * 20) * 1.5);
+/** Dernier tour de la partie (avancé par le sprint final). */
+export const lastMonth = (s: GameState) => s.endMonth ?? s.settings.maxMonths;
 
 class GameError extends Error {}
 const fail = (msg: string): never => { throw new GameError(msg); };
@@ -88,7 +95,10 @@ function setupProfession(p: Player, profId: string) {
   p.childCost = pr.childCost;
   p.debts = [];
   if (pr.housing.type === 'loyer') p.housingRent = pr.housing.rent;
-  else p.debts.push({ id: 'rp', label: 'Crédit de la résidence principale', kind: 'immo_rp', balance: pr.housing.balance, payment: pr.housing.payment, annualRate: 0.018 });
+  else {
+    p.homeValue = pr.housing.value;
+    p.debts.push({ id: 'rp', label: 'Crédit de la résidence principale', kind: 'immo_rp', balance: pr.housing.balance, payment: pr.housing.payment, annualRate: 0.018 });
+  }
   if (pr.student) p.debts.push({ id: 'etu', label: 'Prêt étudiant', kind: 'etudiant', balance: pr.student.balance, payment: pr.student.payment, annualRate: 0.015 });
   if (pr.car) p.debts.push({ id: 'auto', label: 'Crédit auto', kind: 'auto', balance: pr.car.balance, payment: pr.car.payment, annualRate: 0.05 });
   if (pr.conso) p.debts.push({ id: 'conso0', label: 'Crédits à la consommation', kind: 'conso', balance: pr.conso.balance, payment: pr.conso.payment, annualRate: 0.07 });
@@ -127,7 +137,10 @@ export function waitingFor(s: GameState): string[] {
 
 /** État envoyé aux invités : sans les pioches ni la graine du hasard. */
 export function publicView(s: GameState): GameState {
-  return { ...s, rng: 0, decks: {} };
+  const v: GameState = { ...s, rng: 0, decks: {} };
+  // Enchères sous pli fermé : on sait qui a répondu, pas combien.
+  if (s.pending.kind === 'auction') v.pending = { ...s.pending, bids: Object.fromEntries(Object.keys(s.pending.bids).map((k) => [k, null])) };
+  return v;
 }
 
 // ---------------------------------------------------------------- aiguillage
@@ -224,6 +237,7 @@ function lobbyAction(s: GameState, actorId: string, a: Action) {
     if (st.maxMonths !== undefined) s.settings.maxMonths = Math.min(120, Math.max(6, Math.round(st.maxMonths)));
     if (st.turnSeconds !== undefined) s.settings.turnSeconds = Math.min(600, Math.max(0, Math.round(st.turnSeconds)));
     if (st.largeGoal !== undefined) s.settings.largeGoal = Math.min(100000, Math.max(5000, Math.round(st.largeGoal)));
+    if (st.sprint !== undefined) s.settings.sprint = Math.min(20, Math.max(0, Math.round(st.sprint)));
     return;
   }
   if (a.type === 'start') return start(s, actorId);
@@ -253,6 +267,7 @@ function start(s: GameState, actorId: string) {
 function beginTurn(s: GameState) {
   for (let guard = 0; guard < 20 && s.phase === 'playing'; guard++) {
     const p = currentPlayer(s);
+    releaseLocks(s, p.id);
     if (p.eliminated) { advance(s); continue; }
     payday(s, p);
     if (s.phase !== 'playing') return;
@@ -274,6 +289,12 @@ function beginTurn(s: GameState) {
   }
 }
 
+/** Fin de l'exclusivité sur les titres que ce joueur a piochés au tour précédent. */
+function releaseLocks(s: GameState, pid: string) {
+  if (!s.stockLocks) return;
+  for (const [sym, by] of Object.entries(s.stockLocks)) if (by === pid) delete s.stockLocks[sym];
+}
+
 function advance(s: GameState) {
   s.current = (s.current + 1) % s.order.length;
   if (s.current === 0) newMonth(s);
@@ -287,7 +308,15 @@ function newMonth(s: GameState) {
   const alive = active(s);
   if (alive.length === 0) return endGame(s, null, 'Tous les joueurs ont fait faillite.');
   if (alive.length === 1 && s.players.length > 1) return endGame(s, alive[0].id, 'Dernier joueur encore solvable.');
-  if (s.month > s.settings.maxMonths) endByTime(s);
+  if (s.month > lastMonth(s)) return endByTime(s);
+  const left = lastMonth(s) - s.month;
+  if (left === 0) {
+    log(s, '⏳ Dernier tour ! La partie s\'arrête à la fin de ce trimestre.', undefined, 'info');
+    toast(s, 'Dernier tour !', 'C\'est le dernier trimestre : jouez le tout pour le tout.');
+  } else if (left === 2) {
+    log(s, '⏳ Plus que 3 tours avant la fin de la partie.', undefined, 'info');
+    toast(s, 'Plus que 3 tours', 'La fin approche : le classement se fera sur le ratio de liberté et le Grand Large.');
+  }
 }
 
 function yearEnd(s: GameState) {
@@ -302,8 +331,12 @@ function yearEnd(s: GameState) {
     p.housingRent = round(p.housingRent * (1 + irl));
     for (const pr of p.properties) { pr.rent = round(pr.rent * (1 + irl)); pr.charges = round(pr.charges * (1 + infl)); }
     if (p.taxCredit > 0) {
-      p.cash += p.taxCredit;
-      log(s, `${p.name} récupère ${fmt(p.taxCredit)} de réduction d'impôt pour ses dons.`, p.id, 'good');
+      // Une réduction d'impôt ne rembourse que l'impôt sur le revenu réellement payé.
+      const got = Math.min(p.taxCredit, round(computeSheet(p, s).incomeTax));
+      if (got > 0) p.cash += got;
+      log(s, got > 0
+        ? `${p.name} récupère ${fmt(got)} de réduction d'impôt pour ses dons${got < p.taxCredit ? ' (plafonnée à son impôt sur le revenu)' : ''}.`
+        : `${p.name} ne paie pas d'impôt sur le revenu : sa réduction d'impôt pour dons est perdue.`, p.id, got > 0 ? 'good' : 'bad');
       p.taxCredit = 0;
     }
   }
@@ -338,7 +371,9 @@ function payday(s: GameState, p: Player) {
   p.monthsPlayed += MONTHS_PER_TURN;
   if (p.ring === 'large') {
     p.cash += p.largeIncome * MONTHS_PER_TURN;
-    log(s, `${p.name} touche 3 mois de rente : ${fmt(p.largeIncome * MONTHS_PER_TURN)}.`, p.id);
+    const placed = largePortfolioIncome(s, p) * MONTHS_PER_TURN;
+    p.cash += placed;
+    log(s, `${p.name} touche 3 mois de rente : ${fmt(p.largeIncome * MONTHS_PER_TURN)}${placed > 0 ? `, plus ${fmt(placed)} de dividendes et d'intérêts nets` : ''}.`, p.id);
     return;
   }
   let total = 0;
@@ -350,6 +385,16 @@ function payday(s: GameState, p: Player) {
   }
   log(s, `${p.name} encaisse le trimestre : ${fmt(total)}.`, p.id, total < 0 ? 'bad' : undefined);
   if (p.cash < 0) coverShortfall(s, p);
+}
+
+/** Grand Large : revenu mensuel net des placements (dividendes, SCPI, livret A). Il ne compte pas dans la rente à faire grandir. */
+export function largePortfolioIncome(s: GameState, p: Player): number {
+  let net = (p.livretA * s.economy.livretRate) / 12;
+  for (const h of p.holdings) {
+    const d = (s.economy.dividends[h.symbol] ?? 0) * h.qty;
+    net += d * (1 - (instrument(h.symbol).pea ? PS : PFU));
+  }
+  return round(net);
 }
 
 /** Un mois qui passe : crédits amortis, vacance et chômage qui s'écoulent. */
@@ -453,6 +498,12 @@ function enterLarge(s: GameState, p: Player, passiveNet: number) {
   s.offers = s.offers.filter((o) => o.from !== p.id && o.to !== p.id);
   log(s, `🚀 ${p.name} est libre financièrement ! Ses revenus passifs (${fmt(passiveNet)}) couvrent ses dépenses. Il ou elle rejoint le Grand Large avec ${fmt(bonus)} de capital levé.`, p.id, 'good');
   toast(s, 'Liberté financière !', `${p.name} quitte le Manège et rejoint le Grand Large. Objectif : +${fmt(s.settings.largeGoal)} de rente par mois, ou son projet de vie.`, p.id);
+  const sprint = s.settings.sprint ?? 0;
+  if (sprint > 0 && s.endMonth === undefined && s.month + sprint < s.settings.maxMonths) {
+    s.endMonth = s.month + sprint;
+    log(s, `🏁 Sprint final : la partie s'arrêtera à la fin du tour ${s.endMonth} (dans ${sprint} tours). Les autres ont jusque-là pour s'échapper à leur tour.`, undefined, 'info');
+    toast(s, 'Sprint final !', `${p.name} est sorti·e du Manège : plus que ${sprint} tours avant la fin de la partie.`, p.id);
+  }
 }
 
 function checkLargeWin(s: GameState, p: Player) {
@@ -605,6 +656,11 @@ function resolveManege(s: GameState, p: Player) {
 
 function applyImprevu(s: GameState, p: Player) {
   const c = imprevuById(draw(s, 'imprevu'));
+  if (c.ifRevolving && !p.debts.some((d) => d.kind === 'revolving')) {
+    log(s, `💸 ${c.title} : ${p.name} n'a pas de découvert, rien à payer.`, p.id);
+    toast(s, c.title, 'Pas de crédit renouvelable ni de découvert : rien à payer.', p.id);
+    return;
+  }
   if (c.perChild && p.children === 0) {
     log(s, `💸 ${c.title} : ${p.name} n'a pas d'enfant, rien à payer.`, p.id);
     toast(s, c.title, 'Pas d\'enfant : rien à payer.', p.id);
@@ -636,7 +692,8 @@ function pickDeal(s: GameState, p: Player, size: 'small' | 'big') {
     const e = s.economy;
     const sym = card.stock.symbol;
     e.prices[sym] = round((card.stock.price ?? e.prices[sym] * (card.stock.mult ?? 1)) * 100) / 100;
-    log(s, `📊 ${card.title} : le cours passe à ${e.prices[sym].toLocaleString('fr-FR')} €.`, p.id, 'info');
+    s.stockLocks = { ...s.stockLocks, [sym]: p.id };
+    log(s, `📊 ${card.title} : le cours passe à ${e.prices[sym].toLocaleString('fr-FR')} €. ${p.name} est seul·e à pouvoir acheter ce titre jusqu'à son prochain tour ; les autres peuvent vendre.`, p.id, 'info');
   }
   s.pending = { kind: 'deal', cardId: id, size, buyer: p.id };
 }
@@ -933,7 +990,7 @@ function applyEffects(s: GameState, p: Player, effects: Effect[]) {
       p.cash -= gift;
       p.taxCredit += round(gift * 0.66);
       p.charityTurns = 3;
-      log(s, `🤝 ${p.name} donne ${fmt(gift)} : ${fmt(gift * 0.66)} lui reviendront en fin d'année, et 2 dés pendant 3 tours.`, p.id, 'good');
+      log(s, `🤝 ${p.name} donne ${fmt(gift)} : ${fmt(gift * 0.66)} lui reviendront en fin d'année (dans la limite de son impôt), et il ou elle choisira 1 ou 2 dés pendant 3 tours.`, p.id, 'good');
     } else if ('renegotiate' in ef) renegotiate(s, p);
     else if ('formation' in ef) {
       const cost = formationCost(p);
@@ -981,7 +1038,13 @@ function resolveLarge(s: GameState, p: Player) {
   s.pending = { kind: 'end' };
   if (cell.kind === 'business') {
     const owner = s.largeOwners[p.pos];
-    if (owner) { log(s, `« ${cell.name} » appartient déjà à ${playerById(s, owner)!.name}.`, p.id); return; }
+    if (owner === p.id) { log(s, `${p.name} visite « ${cell.name} », son entreprise.`, p.id); return; }
+    if (owner) {
+      const o = playerById(s, owner);
+      if (cell.cashWin || !o || o.eliminated) { log(s, `« ${cell.name} » n'est plus à vendre.`, p.id); return; }
+      s.pending = { kind: 'large_business', cell: p.pos, owner, price: opaPrice(cell) };
+      return;
+    }
     s.pending = { kind: 'large_business', cell: p.pos };
     return;
   }
@@ -990,26 +1053,51 @@ function resolveLarge(s: GameState, p: Player) {
     if (p.dreamId === cell.dreamId && !p.dreamBought) { s.pending = { kind: 'large_dream', cell: p.pos }; return; }
     const targets = s.players.filter((x) => x.id !== p.id && x.dreamId === cell.dreamId && !x.eliminated);
     if (targets.length) {
-      (s.dreamMarks[cell.dreamId] ??= []).push(p.id);
-      log(s, `😈 ${p.name} pose un jeton sur « ${dream.name} » : son prix double pour ${targets.map((t) => t.name).join(', ')}.`, p.id);
+      const marks = (s.dreamMarks[cell.dreamId] ??= []);
+      if (marks.includes(p.id)) { log(s, `${p.name} a déjà posé son jeton sur « ${dream.name} ».`, p.id); return; }
+      marks.push(p.id);
+      log(s, `😈 ${p.name} pose un jeton sur « ${dream.name} » : son prix augmente de ${fmt(dream.cost)} pour ${targets.map((t) => t.name).join(', ')}.`, p.id);
     }
     return;
   }
-  const cash = p.cash;
-  switch (cell.kind) {
-    case 'don':
-      s.pending = { kind: 'choice', cardId: 'c-large-don', source: 'cell' };
-      return;
-    case 'controle': p.cash = round(cash * 0.75); break;
-    case 'proces': p.cash = round(cash * 0.7); break;
-    case 'divorce': p.cash = round(cash * 0.5); break;
-    case 'krach': p.cash = round(cash * 0.8); break;
+  if (cell.kind === 'don') { s.pending = { kind: 'choice', cardId: 'c-large-don', source: 'cell' }; return; }
+  if (cell.kind === 'krach') {
+    const e = s.economy;
+    for (const sym of Object.keys(e.prices)) {
+      if (sym === 'SCPI') continue;
+      e.prices[sym] = round(e.prices[sym] * (sym === 'CRYPTO' ? 0.6 : 0.8) * 100) / 100;
+    }
+    log(s, `📉 Krach boursier déclenché par ${p.name} : toutes les actions perdent 20 %, les cryptos 40 %, pour tout le monde.`, p.id, 'bad');
+    toast(s, 'Krach boursier', 'Toutes les actions perdent 20 % et les cryptos 40 %, pour tous les joueurs.', p.id);
+    return;
   }
-  const lost = cash - p.cash;
-  const label = { controle: 'Contrôle fiscal', proces: 'Procès', divorce: 'Divorce', krach: 'Krach' }[cell.kind];
-  log(s, `${label} : ${p.name} perd ${fmt(lost)}.`, p.id, 'bad');
+  const label = { controle: 'Contrôle fiscal', proces: 'Procès', divorce: 'Divorce' }[cell.kind];
+  const lost = takeLiquid(s, p, LARGE_HITS[cell.kind]);
+  log(s, `${label} : ${p.name} perd ${fmt(lost)} (${Math.round(LARGE_HITS[cell.kind] * 100)} % de son patrimoine liquide).`, p.id, 'bad');
   toast(s, label, `${p.name} perd ${fmt(lost)}.`, p.id);
   bumpStat(p, label, -lost);
+}
+
+/** Patrimoine liquide : trésorerie, livret A et titres (valeur nette de revente). */
+export function liquidWealth(s: GameState, p: Player): number {
+  return p.cash + p.livretA + p.holdings.reduce((a, h) => a + quoteHoldingSale(s, p, h.symbol, h.qty).net, 0);
+}
+
+/** Prélève une part du patrimoine liquide : trésorerie, puis livret A, puis vente de titres. */
+export function takeLiquid(s: GameState, p: Player, share: number): number {
+  const target = round(Math.max(0, liquidWealth(s, p)) * share);
+  let left = target;
+  const fromCash = () => { const x = Math.min(Math.max(0, p.cash), left); p.cash -= x; left -= x; };
+  fromCash();
+  if (left > 0) { const x = Math.min(p.livretA, left); p.livretA -= x; left -= x; }
+  for (const h of p.holdings.slice()) {
+    if (left <= 0) break;
+    const unit = quoteHoldingSale(s, p, h.symbol, 1).net;
+    const qty = unit > 0 ? Math.min(h.qty, Math.ceil(left / unit)) : h.qty;
+    sellHolding(s, p, h.symbol, qty, true);
+    fromCash();
+  }
+  return target - left;
 }
 
 export function dreamCost(s: GameState, p: Player): number {
@@ -1020,6 +1108,23 @@ export function dreamCost(s: GameState, p: Player): number {
 
 function buyLargeBusiness(s: GameState, p: Player, cellIdx: number) {
   const cell = LARGE[cellIdx] as LargeBusiness;
+  const pd = s.pending as Extract<GameState['pending'], { kind: 'large_business' }>;
+  if (pd.owner) {
+    // OPA : le propriétaire ne peut pas refuser, il encaisse le prix et perd la rente.
+    const price = pd.price ?? opaPrice(cell);
+    if (p.cash < price) fail(`Il faut ${fmt(price)}.`);
+    const o = playerById(s, pd.owner)!;
+    p.cash -= price;
+    o.cash += price;
+    o.largeIncome -= cell.cashflow;
+    p.largeIncome += cell.cashflow;
+    s.largeOwners[cellIdx] = p.id;
+    s.pending = { kind: 'end' };
+    log(s, `🦈 OPA : ${p.name} rachète « ${cell.name} » à ${o.name} pour ${fmt(price)}. La rente de ${fmt(cell.cashflow)} par mois change de mains.`, p.id, 'good');
+    toast(s, 'OPA !', `${p.name} rachète « ${cell.name} » à ${o.name} pour ${fmt(price)}.`, p.id);
+    checkLargeWin(s, p);
+    return;
+  }
   if (p.cash < cell.cost) fail(`Il faut ${fmt(cell.cost)}.`);
   p.cash -= cell.cost;
   s.pending = { kind: 'end' };
@@ -1105,6 +1210,8 @@ function freeAction(s: GameState, p: Player, a: Action) {
     case 'trade': {
       if (!s.economy.prices[a.symbol]) fail('Titre inconnu.');
       if (!Number.isInteger(a.qty) || a.qty === 0) fail('Quantité invalide.');
+      const lock = s.stockLocks?.[a.symbol];
+      if (a.qty > 0 && lock && lock !== p.id) fail(`Seul·e ${playerById(s, lock)?.name ?? 'le joueur qui a pioché la carte'} peut acheter ce titre jusqu'à son prochain tour. Vous pouvez vendre.`);
       return a.qty > 0 ? tradeBuy(s, p, a.symbol, a.qty) : sellHolding(s, p, a.symbol, -a.qty);
     }
     case 'livret': {
@@ -1126,7 +1233,7 @@ function freeAction(s: GameState, p: Player, a: Action) {
       const newBal = (d?.balance ?? 0) + amt;
       const newPay = round(payment(newBal, CONSO_RATE, CONSO_MONTHS));
       const ratio = debtRatio(p, newPay - (d?.payment ?? 0), 0);
-      if (ratio > HCSF_DEROGATION) fail(`La banque refuse : votre taux d'endettement atteindrait ${Math.round(ratio * 100)} %.`);
+      if (ratio > HCSF_MAX) fail(`La banque refuse : votre taux d'endettement atteindrait ${Math.round(ratio * 100)} % (maximum 35 %).`);
       if (!d) { d = { id: 'pret-banque', label: 'Prêt personnel', kind: 'conso', balance: 0, payment: 0, annualRate: CONSO_RATE }; p.debts.push(d); }
       d.balance = newBal;
       d.payment = newPay;
@@ -1170,6 +1277,7 @@ function freeAction(s: GameState, p: Player, a: Action) {
     case 'offer_loan': {
       const to = playerById(s, a.to) ?? fail('Joueur inconnu.');
       if (to.id === p.id) fail('On ne se prête pas à soi-même.');
+      if (to.ring === 'large') fail(`${to.name} est sur le Grand Large : on ne s'y endette plus.`);
       const amt = Math.round(a.amount);
       if (amt <= 0 || amt > p.cash) fail('Montant invalide.');
       if (!(a.annualRate >= 0 && a.annualRate <= 0.3)) fail('Taux entre 0 et 30 %.');
@@ -1185,6 +1293,7 @@ function freeAction(s: GameState, p: Player, a: Action) {
       if (o.to !== p.id) fail('Cette offre ne vous est pas destinée.');
       s.offers = s.offers.filter((x) => x !== o);
       if (!a.accept) { log(s, `${p.name} décline le prêt.`, p.id); return; }
+      if (p.ring === 'large') fail('Sur le Grand Large, on ne s\'endette plus.');
       const lender = playerById(s, o.from)!;
       if (lender.cash < o.amount) fail(`${lender.name} n'a plus assez de trésorerie.`);
       lender.cash -= o.amount;
@@ -1230,6 +1339,10 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
     }
     case 'large_business': {
       const cell = LARGE[pd.cell] as LargeBusiness;
+      if (pd.owner) {
+        if (smart && p.cash >= (pd.price ?? opaPrice(cell)) * 1.2) return tryRun({ type: 'buy' });
+        return tryRun({ type: 'pass' });
+      }
       if (smart && p.cash >= cell.cost && (!cell.dice || p.cash > 3 * cell.cost)) return tryRun({ type: 'buy' });
       return tryRun({ type: 'pass' });
     }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Action, GameState } from '../engine/types';
 import { savedRelay, relayToParam, inviteKeyFromUrl, type Session } from '../net/session';
 import { RelaySettings } from './Relay';
-import { playerById, seatOf, turnLabel, waitingFor, COLORS } from '../engine/game';
+import { playerById, seatOf, turnLabel, waitingFor, COLORS, lastMonth } from '../engine/game';
 import { PHASES } from '../engine/economy';
 import { Board } from './Board';
 import { ActionPanel } from './ActionPanel';
@@ -101,7 +101,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
     <div class={`app v-${view} ${inGame ? 'in-game' : ''}`}>
       <header class="topbar">
         <span class="brand"><Glyph name="boussole" size={26} class="brand-mark" /> <span class="hide-sm">L'Échappée</span></span>
-        {inGame && <span class="turn"><b>{turnLabel(s.month)}</b> <span class="muted">· {s.month}/{s.settings.maxMonths}</span></span>}
+        {inGame && <span class="turn"><b>{turnLabel(s.month)}</b> <span class={s.endMonth !== undefined || lastMonth(s) - s.month <= 2 ? 'bad' : 'muted'} title={s.endMonth !== undefined ? 'Sprint final : un joueur est sorti du Manège' : undefined}>· {s.month}/{lastMonth(s)}{s.endMonth !== undefined ? ' 🏁' : ''}</span></span>}
         {inGame && <span class="pill eco hide-mobile" title={eco.text}><Glyph name={PHASE_GLYPH[s.economy.phase]} size={16} /> {eco.label} · crédit {rate(s.economy.mortgageRate)}{s.economy.hint ? ' · indicateurs' : ''}</span>}
         <Timer s={s} />
         <span class="spacer" />
@@ -238,7 +238,7 @@ function Lobby({ s, session, act, link, copy }: { s: GameState; session: Session
 
       <div class="card col">
         <h3>Votre projet de vie</h3>
-        <p class="small muted">C'est votre rêve sur le Grand Large : l'acheter fait gagner la partie. Attention, si un adversaire passe dessus, son prix double pour vous.</p>
+        <p class="small muted">C'est votre rêve sur le Grand Large : l'acheter fait gagner la partie. Attention : chaque adversaire qui passe dessus ajoute une fois son prix (une seule fois par adversaire).</p>
         <DreamPicker s={s} me={session.pid} act={act} />
       </div>
 
@@ -259,6 +259,11 @@ function Lobby({ s, session, act, link, copy }: { s: GameState; session: Session
           <label class="field">Objectif sur le Grand Large
             <select disabled={!host} value={s.settings.largeGoal} onChange={(e) => act({ type: 'settings', settings: { largeGoal: +(e.target as HTMLSelectElement).value } })}>
               {[10000, 20000, 30000, 50000].map((g) => <option value={g}>+{g.toLocaleString('fr-FR')} €/mois</option>)}
+            </select>
+          </label>
+          <label class="field">Sprint final
+            <select disabled={!host} value={s.settings.sprint ?? 0} onChange={(e) => act({ type: 'settings', settings: { sprint: +(e.target as HTMLSelectElement).value } })}>
+              {[0, 4, 6, 8].map((n) => <option value={n}>{n ? `${n} tours après la 1re sortie du Manège` : 'Aucun'}</option>)}
             </select>
           </label>
         </div>

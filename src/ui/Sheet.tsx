@@ -4,7 +4,7 @@ import { computeSheet, fmt, LIVRET_CAP, INSURANCE_COST, GLI_RATE, payment, CONSO
 import { professionById } from '../engine/data/professions';
 import { DREAMS } from '../engine/data/board';
 import { INSTRUMENTS } from '../engine/data/instruments';
-import { dreamCost, quoteHoldingSale, FEE } from '../engine/game';
+import { dreamCost, quoteHoldingSale, FEE, playerById } from '../engine/game';
 import { pct } from './hooks';
 
 type Act = (a: Action) => Promise<void>;
@@ -131,13 +131,15 @@ export function Market({ s, p, act }: { s: GameState; p: Player | undefined; act
   const [qty, setQty] = useState<Record<string, number>>({});
   return (
     <div class="col">
-      <p class="small muted">Les cours bougent chaque mois selon la conjoncture. Vous pouvez acheter et vendre à tout moment. Frais : 0,5 %. Impôt sur les plus-values : 30 % (17,2 % dans le PEA).</p>
+      <p class="small muted">Les cours bougent chaque mois selon la conjoncture. Vous pouvez acheter et vendre à tout moment, sauf un titre qu'un autre joueur vient de piocher sur une carte Opportunité : lui seul peut l'acheter jusqu'à son prochain tour. Frais : 0,5 %. Impôt sur les plus-values : 30 % (17,2 % dans le PEA).</p>
       {INSTRUMENTS.map((inst) => {
         const price = s.economy.prices[inst.symbol];
         const h = p?.holdings.find((x) => x.symbol === inst.symbol);
         const q = qty[inst.symbol] ?? (inst.kind === 'scpi' ? 10 : 10);
         const sale = h ? quoteHoldingSale(s, p!, inst.symbol, Math.min(q, h.qty)) : null;
         const div = s.economy.dividends[inst.symbol];
+        const lock = s.stockLocks?.[inst.symbol];
+        const locked = !!lock && lock !== p?.id;
         return (
           <div class="stock-row">
             <div>
@@ -150,9 +152,10 @@ export function Market({ s, p, act }: { s: GameState; p: Player | undefined; act
               <div class="col" style={{ alignItems: 'flex-end' }}>
                 <input class="w-num" type="number" min={1} value={q} onInput={(e) => setQty({ ...qty, [inst.symbol]: Math.max(1, Math.floor(+(e.target as HTMLInputElement).value)) })} />
                 <div class="row">
-                  <button class="sm" disabled={p.cash < q * price * (1 + FEE)} onClick={() => act({ type: 'trade', symbol: inst.symbol, qty: q })}>Acheter</button>
+                  <button class="sm" disabled={locked || p.cash < q * price * (1 + FEE)} title={locked ? `Réservé à ${playerById(s, lock!)?.name} jusqu'à son prochain tour` : undefined} onClick={() => act({ type: 'trade', symbol: inst.symbol, qty: q })}>Acheter</button>
                   <button class="sm" disabled={!h} onClick={() => act({ type: 'trade', symbol: inst.symbol, qty: -Math.min(q, h!.qty) })}>Vendre</button>
                 </div>
+                {locked && <span class="tiny">🔒 Achat réservé à {playerById(s, lock!)?.name}</span>}
                 {sale && <span class="tiny">Vente : {fmt(sale.net)} net</span>}
               </div>
             )}

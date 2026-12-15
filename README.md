@@ -9,6 +9,8 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
 - **Le Manège** : chaque trimestre, vous touchez votre paie, puis vous lancez le dé. Les cases proposent des opportunités (immobilier, entreprises, bourse, SCPI), des marchés, des imprévus, des événements de vie, la banque, la formation, le chômage, les dons et les naissances.
 - **Sortie du Manège** : vous sortez quand votre revenu passif net d'impôt couvre vos dépenses de vie. Vous partez alors sur **le Grand Large**.
 - **Victoire** : acheter votre projet de vie, ou augmenter votre rente de 20 000 €/mois. À défaut, la partie s'arrête au temps limite et le meilleur ratio de liberté gagne.
+- **Sprint final** : dès que le premier joueur sort du Manège, il reste 6 tours (réglable). Le jeu prévient 3 tours avant la fin, puis au dernier tour.
+- **Grand Large** : OPA sur les entreprises des adversaires, dividendes de vos placements, et aléas (contrôle fiscal, procès, divorce) qui frappent tout le patrimoine liquide.
 
 ### Les systèmes réalistes
 
@@ -24,7 +26,7 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
 - **Inflation annuelle** : les loyers sont indexés sur l'IRL et les salaires suivent partiellement.
 - **Découvert renouvelable à 19 %** si un paiement n'est pas couvert, puis surendettement.
 - **Autres systèmes** : chômage indemnisé (ARE), formation, livret A, prévoyance, garantie loyers impayés, DPE.
-- **Entre joueurs** : enchères sur les affaires refusées, prêts entre joueurs, chat.
+- **Entre joueurs** : enchères sous pli fermé sur les affaires refusées, cartes bourse réservées à celui qui les pioche, prêts entre joueurs, chat.
 - **Pédagogie** : un bilan de fin de partie avec graphiques, et le simulateur « Ma vraie vie ».
 
 ## Jouer
