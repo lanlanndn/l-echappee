@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, seatOf, createGame, currentPlayer, waitingFor, autoPlay, playerById, quoteProperty } from '../src/engine/game';
+import { applyAction, seatOf, createGame, currentPlayer, waitingFor, autoPlay, playerById, quoteProperty, publicView, takeLiquid, liquidWealth, opaPrice } from '../src/engine/game';
 import { computeSheet, incomeTaxAnnual, payment, isFree } from '../src/engine/finance';
 import { dealById } from '../src/engine/data/cards';
+import { LARGE } from '../src/engine/data/board';
+import type { LargeBusiness } from '../src/engine/data/board';
 import type { GameState } from '../src/engine/types';
 
 function setup(n = 2, seed = 42): GameState {
@@ -146,5 +148,80 @@ describe('fin de partie par l\'hôte', () => {
     s = applyAction(s, 'h', { type: 'start' }).state;
     const r = applyAction(s, 'tel', { type: 'join', name: 'Tel', color: '' });
     expect(r.error).toContain('aucun robot');
+  });
+});
+
+describe('audit des règles (12/2026)', () => {
+  it('un prêt entre joueurs ne rapporte en revenu passif que ses intérêts', () => {
+    const s = setup(3);
+    const borrower = playerById(s, 'bot-1')!;
+    borrower.debts.push({ id: 'pj', label: 'Prêt', kind: 'joueur', balance: 20000, payment: 10000, annualRate: 0, creditorId: 'h' });
+    expect(computeSheet(playerById(s, 'h')!, s).loanIncome).toBe(0);
+    borrower.debts[borrower.debts.length - 1].annualRate = 0.12;
+    expect(Math.round(computeSheet(playerById(s, 'h')!, s).loanIncome)).toBe(200);
+  });
+
+  it('seul le joueur qui a pioché une carte bourse peut acheter le titre, les autres peuvent vendre', () => {
+    const s = setup(3);
+    const h = playerById(s, 'h')!;
+    h.cash = 10000;
+    h.holdings.push({ symbol: 'BIOV', qty: 5, avgPrice: 10 });
+    s.stockLocks = { BIOV: 'bot-1' };
+    expect(applyAction(s, 'h', { type: 'trade', symbol: 'BIOV', qty: 1 }).error).toContain('Seul');
+    expect(applyAction(s, 'h', { type: 'trade', symbol: 'BIOV', qty: -1 }).error).toBeUndefined();
+    expect(applyAction(s, 'bot-1', { type: 'trade', symbol: 'BIOV', qty: 1 }).error).toBeUndefined();
+  });
+
+  it('les offres d\'enchères ne sont pas envoyées aux invités', () => {
+    const s = setup(3);
+    s.pending = { kind: 'auction', cardId: 'b-t2-angers', seller: 'bot-1', bidders: ['h', 'bot-2'], bids: { h: 5000 } };
+    const v = publicView(s);
+    expect(v.pending.kind === 'auction' && v.pending.bids).toEqual({ h: null });
+    expect(s.pending.kind === 'auction' && s.pending.bids.h).toBe(5000);
+  });
+
+  it('les aléas du Grand Large frappent tout le patrimoine liquide', () => {
+    const s = setup(2);
+    const h = playerById(s, 'h')!;
+    h.ring = 'large';
+    h.cash = 1000; h.livretA = 9000;
+    h.holdings = [{ symbol: 'MONDE', qty: 100, avgPrice: s.economy.prices.MONDE }];
+    const before = liquidWealth(s, h);
+    const lost = takeLiquid(s, h, 0.7);
+    expect(lost).toBe(Math.round(before * 0.7));
+    expect(h.cash).toBeGreaterThanOrEqual(0);
+    expect(h.livretA).toBe(0);
+    expect(h.holdings[0].qty).toBeLessThan(100);
+  });
+
+  it('une OPA fait changer une entreprise du Grand Large de mains', () => {
+    const s = setup(2);
+    const h = playerById(s, 'h')!;
+    const o = playerById(s, 'bot-1')!;
+    const cell = LARGE[0] as LargeBusiness;
+    h.ring = 'large'; o.ring = 'large';
+    h.cash = 1_000_000; o.largeIncome = cell.cashflow + 3000; h.largeIncome = 3000;
+    s.largeOwners[0] = o.id;
+    s.current = s.order.indexOf('h');
+    s.pending = { kind: 'large_business', cell: 0, owner: o.id, price: opaPrice(cell) };
+    const cashO = o.cash;
+    const r = applyAction(s, 'h', { type: 'buy' });
+    expect(r.error).toBeUndefined();
+    const h2 = playerById(r.state, 'h')!, o2 = playerById(r.state, 'bot-1')!;
+    expect(r.state.largeOwners[0]).toBe('h');
+    expect(o2.largeIncome).toBe(3000);
+    expect(h2.largeIncome).toBe(3000 + cell.cashflow);
+    expect(o2.cash).toBe(cashO + opaPrice(cell));
+  });
+
+  it('le dernier tour est annoncé et la partie s\'arrête au tour prévu', () => {
+    let s = setup(2);
+    s.endMonth = s.month + 1;
+    const end = s.endMonth;
+    let guard = 0;
+    while (s.phase === 'playing' && guard++ < 500) s = applyAction(s, 'h', { type: 'timeout' }).state;
+    expect(s.phase).toBe('ended');
+    expect(s.month).toBe(end + 1);
+    expect(s.log.some((l) => l.t.includes('Dernier tour'))).toBe(true);
   });
 });

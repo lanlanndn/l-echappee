@@ -84,10 +84,11 @@ export interface Sheet {
   expenses: Line[];
   salary: number;
   passive: number; // revenu passif brut (avant impôt)
-  loanIncome: number; // remboursements reçus d'autres joueurs (déjà encaissés à leur paie)
+  loanIncome: number; // intérêts reçus d'autres joueurs (déjà encaissés à leur paie, avec le capital)
   passiveTax: number;
   passiveNet: number;
   taxes: number;
+  incomeTax: number; // impôt sur le revenu annuel (hors prélèvements sociaux)
   totalIncome: number;
   totalExpenses: number;
   lifeExpenses: number; // dépenses hors impôts
@@ -147,16 +148,18 @@ export function computeSheet(p: Player, s: GameState): Sheet {
   let biz = 0;
   for (const b of p.businesses) {
     biz += b.cashflow;
-    incomes.push({ label: `🏪 ${b.name}`, amount: b.cashflow });
+    incomes.push({ label: `🏪 ${b.name}`, amount: b.cashflow, help: 'Bénéfices distribués : flat tax de 30 %.' });
   }
 
+  // Seuls les intérêts sont un revenu : le capital remboursé n'est que votre argent qui revient.
   let loanIncome = 0;
   for (const other of s.players) {
     for (const d of other.debts) {
-      if (d.kind === 'joueur' && d.creditorId === p.id) loanIncome += d.payment;
+      if (d.kind === 'joueur' && d.creditorId === p.id) loanIncome += Math.min(d.payment, (d.balance * d.annualRate) / 12);
     }
   }
-  if (loanIncome) incomes.push({ label: 'Prêts accordés à des joueurs', amount: loanIncome });
+  if (loanIncome) incomes.push({ label: 'Intérêts des prêts accordés à des joueurs', amount: loanIncome,
+    help: 'Le capital remboursé vous revient aussi, mais ce n\'est pas un revenu : seuls les intérêts comptent.' });
 
   const passive = interest + divCto + divPea + scpi + realEstate + biz + loanIncome;
 
@@ -165,10 +168,11 @@ export function computeSheet(p: Player, s: GameState): Sheet {
   const taxableAll = taxableSalary + taxableFoncier * 12;
   const irAll = incomeTaxAnnual(taxableAll, p.children) / 12;
   const irSalary = incomeTaxAnnual(taxableSalary, p.children) / 12;
-  const passiveTax = irAll - irSalary + taxableFoncier * PS + divCto * PFU + divPea * PS;
-  const taxes = p.ring === 'large' ? 0 : irAll + taxableFoncier * PS + divCto * PFU + divPea * PS;
+  const flat = (divCto + biz + loanIncome) * PFU;
+  const passiveTax = irAll - irSalary + taxableFoncier * PS + flat + divPea * PS;
+  const taxes = p.ring === 'large' ? 0 : irAll + taxableFoncier * PS + flat + divPea * PS;
   if (taxes > 0) expenses.push({ label: 'Impôts et prélèvements sociaux', amount: taxes,
-    help: `Impôt sur le revenu (barème, ${parts(p.children)} part${parts(p.children) > 1 ? 's' : ''}) + 17,2 % sur les loyers imposables + flat tax de 30 % sur les dividendes (17,2 % dans le PEA).` });
+    help: `Impôt sur le revenu (barème, ${parts(p.children)} part${parts(p.children) > 1 ? 's' : ''}) + 17,2 % sur les loyers imposables + flat tax de 30 % sur les dividendes, les bénéfices d'entreprise et les intérêts (17,2 % dans le PEA).` });
 
   if (p.housingRent) expenses.push({ label: 'Loyer de votre logement', amount: p.housingRent });
   for (const d of p.debts) expenses.push({ label: `${d.label} (${(d.annualRate * 100).toFixed(1)} %)`, amount: d.payment });
@@ -195,12 +199,13 @@ export function computeSheet(p: Player, s: GameState): Sheet {
     assets.push({ label: `🏠 ${pr.name} (DPE ${pr.dpe})`, amount: propertyValue(pr, eco.reIndex) });
     if (pr.loanBalance > 0) liabilities.push({ label: `Crédit : ${pr.name}`, amount: pr.loanBalance });
   }
+  if (p.homeValue) assets.push({ label: '🏡 Résidence principale', amount: p.homeValue * eco.reIndex });
   for (const b of p.businesses) assets.push({ label: `🏪 ${b.name}`, amount: b.invested });
   for (const d of p.debts) liabilities.push({ label: d.label, amount: d.balance });
   const netWorth = assets.reduce((a, l) => a + l.amount, 0) - liabilities.reduce((a, l) => a + l.amount, 0);
 
   return {
-    incomes, expenses, salary, passive, loanIncome, passiveTax, passiveNet, taxes, totalIncome, totalExpenses, lifeExpenses, cashflow,
+    incomes, expenses, salary, passive, loanIncome, passiveTax, passiveNet, taxes, incomeTax: p.ring === 'large' ? 0 : irAll * 12, totalIncome, totalExpenses, lifeExpenses, cashflow,
     ratio: lifeExpenses > 0 ? passiveNet / lifeExpenses : 0,
     assets, liabilities, netWorth,
     debtRatio: debtRatio(p, 0, 0),

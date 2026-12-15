@@ -63,6 +63,7 @@ export interface Player {
   salary: number;
   otherIncome: number; // allocations familiales
   housingRent: number; // loyer de la résidence principale (0 si propriétaire)
+  homeValue?: number; // valeur de la résidence principale au départ (propriétaires), indexée sur l'immobilier
   lifeCost: number; // dépenses de vie courante
   extraCost: number; // abonnements et habitudes ajoutés en cours de partie
   childCost: number;
@@ -115,7 +116,7 @@ export type Pending =
   | { kind: 'auction'; cardId: string; seller: string; bidders: string[]; bids: Record<string, number | null> }
   | { kind: 'market'; cardId: string; waiting: string[] }
   | { kind: 'choice'; cardId: string; source: 'vie' | 'cell' }
-  | { kind: 'large_business'; cell: number }
+  | { kind: 'large_business'; cell: number; owner?: string; price?: number }
   | { kind: 'large_dream'; cell: number }
   | { kind: 'end' };
 
@@ -138,6 +139,7 @@ export interface Settings {
   maxMonths: number;
   turnSeconds: number;
   largeGoal: number;
+  sprint?: number; // tours restants quand le premier joueur sort du Manège (0 = pas de sprint)
 }
 
 export interface GameState {
@@ -163,6 +165,8 @@ export interface GameState {
   winner: string | null;
   winReason: string;
   deadline: number; // horodatage fixé par l'hôte (0 = aucun)
+  endMonth?: number; // dernier tour de la partie, avancé quand un joueur sort du Manège (sprint final)
+  stockLocks?: Record<string, string>; // titre → joueur seul autorisé à l'acheter jusqu'à son prochain tour
   seq: number; // numéro de version de l'état
   toast: { id: number; title: string; text: string; who?: string } | null;
 }

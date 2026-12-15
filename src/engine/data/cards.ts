@@ -172,6 +172,7 @@ export interface ImprevuCard {
   perChild?: number;
   health?: boolean; // la prévoyance rembourse 80 %
   extraCost?: number; // dépense mensuelle permanente
+  ifRevolving?: boolean; // ne coûte que si le joueur a un découvert ou un crédit renouvelable
   lesson?: string;
 }
 
@@ -199,7 +200,7 @@ export const IMPREVUS: ImprevuCard[] = [
   { id: 'i-tv', title: 'Une TV géante en soldes', text: 'Vous craquez.', cost: 699 },
   { id: 'i-charges', title: 'Régularisation de charges', text: 'Votre propriétaire ou votre syndic réclame un complément.', cost: 380 },
   { id: 'i-veto', title: 'Le chat est malade', text: 'Facture du vétérinaire.', cost: 340 },
-  { id: 'i-agios', title: 'Agios et frais bancaires', text: 'Le découvert du mois dernier se paie.', cost: 90 },
+  { id: 'i-agios', title: 'Agios et frais bancaires', text: 'Votre découvert et votre crédit renouvelable coûtent des frais.', cost: 90, ifRevolving: true },
   { id: 'i-velo', title: 'Vélo volé', text: 'Il faut en racheter un pour aller au travail.', cost: 420 },
 ];
 
@@ -263,7 +264,7 @@ export const VIE: ChoiceCard[] = [
 
 // Cartes « cases » (choix déclenchés par la case elle-même)
 export const CELL_CHOICES: Record<string, ChoiceCard> = {
-  'c-don': { id: 'c-don', title: 'Don à une association', text: 'Donnez 10 % de vos revenus d\'un mois. 66 % vous reviendront en réduction d\'impôt en fin d\'année, et vous lancerez 2 dés pendant 3 tours.',
+  'c-don': { id: 'c-don', title: 'Don à une association', text: 'Donnez 10 % de vos revenus d\'un mois. 66 % vous reviendront en fin d\'année en réduction d\'impôt, dans la limite de votre impôt sur le revenu. Pendant 3 tours, vous choisirez de lancer 1 ou 2 dés pour viser la case qui vous intéresse.',
     options: [{ label: 'Faire un don', effects: [{ donate: true }] }, { label: 'Pas ce mois-ci', effects: [] }], botPick: 1 },
   'c-banque': { id: 'c-banque', title: 'Rendez-vous à la banque', text: 'Si le taux du marché est inférieur d\'au moins 0,7 point à celui de vos crédits immobiliers, vous pouvez les renégocier (frais : 1 % du capital restant).',
     options: [{ label: 'Renégocier mes crédits', effects: [{ renegotiate: true }] }, { label: 'Tout va bien', effects: [] }], botPick: 0,

@@ -46,7 +46,7 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
               <button class="primary big" onClick={() => act({ type: 'roll', dice: n })}>Lancer {n} dé{n > 1 ? 's' : ''}</button>
             ))}
           </div>
-          {cur.charityTurns > 0 && <p class="tiny">Grâce à votre don, vous pouvez lancer 2 dés ({cur.charityTurns} tour{cur.charityTurns > 1 ? 's' : ''} restant{cur.charityTurns > 1 ? 's' : ''}).</p>}
+          {cur.charityTurns > 0 && <p class="tiny">Grâce à votre don, vous choisissez 1 ou 2 dés pour viser une case ({cur.charityTurns} tour{cur.charityTurns > 1 ? 's' : ''} restant{cur.charityTurns > 1 ? 's' : ''}).</p>}
         </div>
       ) : <p class="muted">{cur.name} va lancer le dé…</p>;
       break;
@@ -111,6 +111,26 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
     }
     case 'large_business': {
       const cell = LARGE[pd.cell] as LargeBusiness;
+      if (pd.owner) {
+        const owner = playerById(s, pd.owner);
+        const price = pd.price ?? cell.cost;
+        body = (
+          <div class="col">
+            <h3>{cell.icon} {cell.name}</h3>
+            <p>Cette entreprise appartient à <b>{owner?.name}</b>. Vous pouvez lancer une <b>OPA</b> : il ou elle ne peut pas refuser, encaisse le prix et vous cède la rente.</p>
+            <div class="facts">
+              <div><span>Prix de l'OPA</span><b>{fmt(price)}</b></div>
+              <div><span>Rente mensuelle</span><b class="good">+{fmt(cell.cashflow)}</b></div>
+              <div><span>Votre trésorerie</span><b>{fmt(cur.cash)}</b></div>
+            </div>
+            <div class="row">
+              <button class="primary" disabled={!mine || cur.cash < price} onClick={() => act({ type: 'buy' })}>Lancer l'OPA</button>
+              <button disabled={!mine} onClick={() => act({ type: 'pass' })}>Passer</button>
+            </div>
+          </div>
+        );
+        break;
+      }
       body = (
         <div class="col">
           <h3>{cell.icon} {cell.name}</h3>

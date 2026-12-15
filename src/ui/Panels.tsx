@@ -182,20 +182,23 @@ export function Rules({ onClose }: { onClose: () => void }) {
         <ul>
           <li>Sortir du Manège : votre <b>revenu passif net d'impôt</b> couvre vos <b>dépenses</b>. Vous rejoignez alors le Grand Large avec un capital de 100 fois votre revenu passif.</li>
           <li>Sur le Grand Large, gagnez en achetant votre <b>projet de vie</b>, ou en augmentant votre rente de l'objectif fixé (20 000 €/mois par défaut).</li>
+          <li><b>Sprint final</b> : dès que le premier joueur sort du Manège, la partie s'arrête quelques tours plus tard (6 par défaut). Les autres ont jusque-là pour s'échapper à leur tour. Le jeu prévient 3 tours avant la fin, puis au dernier tour.</li>
           <li>Si le temps imparti s'écoule, ou si l'hôte termine la partie, le joueur le plus avancé gagne : d'abord le Grand Large, puis le meilleur ratio de liberté, puis le meilleur patrimoine net.</li>
         </ul>
         <h3>Un tour = un trimestre</h3>
         <ul>
           <li>Au début de votre tour, vous touchez 3 mois de flux : salaire + revenus passifs − dépenses. Vos crédits s'amortissent mois par mois.</li>
-          <li>Lancez le dé et appliquez la case : 💡 Opportunité, 📈 Marché, 💸 Imprévu, 🎲 Vie, 👶 Bébé, 📉 Chômage, 🤝 Don, 🏦 Banque ou 🎓 Formation.</li>
+          <li>Lancez le dé et appliquez la case : 💡 Opportunité, 📈 Marché, 💸 Imprévu, 🎲 Vie, 👶 Bébé, 📉 Chômage, 🤝 Don, 🏦 Banque ou 🎓 Formation. La paie tombe à chaque tour : avancer vite ne rapporte rien, c'est la case visée qui compte.</li>
+          <li><b>Don</b> : 10 % de vos revenus d'un mois. 66 % vous reviennent en fin d'année en réduction d'impôt, dans la limite de votre impôt sur le revenu. Pendant 3 tours, vous choisissez 1 ou 2 dés pour viser une case.</li>
+          <li><b>Cartes bourse</b> : quand vous piochez une opportunité sur un titre, le cours change pour tout le monde, mais vous êtes seul·e à pouvoir acheter ce titre jusqu'à votre prochain tour. Les autres peuvent seulement vendre.</li>
           <li>Ensuite, vous pouvez agir librement (bourse, livret A, emprunt, remboursement, assurances), puis vous finissez votre tour.</li>
           <li>Un minuteur fait passer automatiquement les décisions facultatives si un joueur s'absente.</li>
           <li>Un joueur qui arrive en cours de partie reprend la place d'un robot, avec sa fiche et ses biens.</li>
         </ul>
         <h3>Ce qui change de la vraie vie… et ce qui n'en change pas</h3>
         <ul>
-          <li><b>Crédit réaliste</b> : crédit immobilier sur 20 ans au taux du marché, frais de notaire de 7,5 %. La banque refuse au-delà de 35 % d'endettement (45 % si le bien s'autofinance), en comptant 70 % des loyers.</li>
-          <li><b>Impôts</b> : barème progressif et quotient familial, 17,2 % de prélèvements sociaux, flat tax de 30 % sur les dividendes et plus-values (17,2 % dans le PEA), micro-foncier en location nue, meublé (LMNP) quasi non imposé, 36,2 % sur les plus-values immobilières.</li>
+          <li><b>Crédit réaliste</b> : crédit immobilier sur 20 ans au taux du marché, frais de notaire de 7,5 %. La banque refuse au-delà de 35 % d'endettement (45 % pour un bien locatif qui s'autofinance), en comptant 70 % des loyers. Prêt personnel : 8 % sur 3 ans, jusqu'à 35 % d'endettement.</li>
+          <li><b>Impôts</b> : barème progressif et quotient familial, 17,2 % de prélèvements sociaux, flat tax de 30 % sur les dividendes, les plus-values, les bénéfices des entreprises et les intérêts des prêts entre joueurs (17,2 % dans le PEA), micro-foncier en location nue, meublé (LMNP) quasi non imposé, 36,2 % sur les plus-values immobilières.</li>
           <li><b>Conjoncture</b> : expansion, surchauffe, récession, reprise. Elle change les taux, la bourse, l'immobilier et la durée du chômage. Des indices annoncent la phase suivante.</li>
           <li><b>Inflation</b> chaque année : les dépenses montent, les salaires suivent à 70 %, les loyers sont indexés (IRL).</li>
           <li><b>Gestion locative</b> : vacance, impayés (assurez-vous avec la GLI), travaux, interdiction des passoires thermiques (DPE G).</li>
@@ -204,8 +207,18 @@ export function Rules({ onClose }: { onClose: () => void }) {
         <h3>Entre joueurs</h3>
         <ul>
           <li><b>Enchères</b> : si vous refusez une affaire immobilière ou une entreprise, les autres peuvent vous racheter le droit de l'acheter.</li>
-          <li><b>Prêts entre joueurs</b> : proposez un prêt (montant, taux, durée) depuis l'onglet Joueurs ; les remboursements sont automatiques.</li>
-          <li><b>Projets de vie</b> : poser votre pion sur le projet de vie d'un autre double son prix pour lui.</li>
+          <li><b>Enchères sous pli fermé</b> : chacun fait son offre sans voir celle des autres. La meilleure l'emporte.</li>
+          <li><b>Prêts entre joueurs</b> : proposez un prêt (montant, taux, durée) depuis l'onglet Joueurs ; les remboursements sont automatiques. Seuls les intérêts comptent comme revenu passif pour le prêteur. On ne prête pas à un joueur du Grand Large.</li>
+          <li><b>Projets de vie</b> : poser votre pion sur le projet de vie d'un autre ajoute une fois son prix pour lui (une seule fois par joueur).</li>
+        </ul>
+        <h3>Le Grand Large</h3>
+        <ul>
+          <li>À chaque tour, vous touchez 3 mois de rente, plus les dividendes et intérêts nets de vos placements. Plus de dépenses ni d'impôt sur le revenu.</li>
+          <li><b>Entreprises</b> : achetez-les pour augmenter votre rente. Certaines sont des paris (il faut faire 5 ou 6 au dé) : en cas d'échec, la mise est perdue.</li>
+          <li><b>OPA</b> : si vous tombez sur l'entreprise d'un adversaire, vous pouvez la lui racheter à 1,5 fois sa valeur. Il ne peut pas refuser : il encaisse le prix et perd la rente.</li>
+          <li><b>Projet de vie</b> : tombez sur sa case avec assez de trésorerie pour l'acheter et gagner.</li>
+          <li><b>Aléas</b> : contrôle fiscal (−20 %), procès (−25 %) et divorce (−40 %) frappent tout votre patrimoine liquide, trésorerie, livret A et titres compris. Le krach fait chuter la bourse de tout le monde.</li>
+          <li><b>Mécénat</b> : donnez 10 % de votre rente mensuelle, puis choisissez 1, 2 ou 3 dés à chaque tour pour viser les bonnes cases.</li>
         </ul>
         <div class="row" style={{ marginTop: 14 }}><button class="primary" onClick={onClose}>Compris !</button></div>
       </div>
