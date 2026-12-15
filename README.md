@@ -47,7 +47,7 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
 - Pour arrêter avant la fin, ouvrez le menu ⋯ puis **Terminer la partie**. Le joueur le plus avancé gagne et chacun voit le tableau des scores. En cas d'égalité, le meilleur patrimoine net l'emporte.
 - Un ami qui arrive après le lancement reprend la place d'un robot encore en course, avec sa fiche et ses biens. Gardez donc au moins un robot si vous attendez un retardataire. Sans robot libre, seuls les joueurs inscrits avant le lancement peuvent rejoindre.
 
-**Relais de secours automatique.** Si la liaison directe n'aboutit pas en quelques secondes (box qui isole les appareils, 4G, serveur PeerJS injoignable depuis le téléphone…), l'invité bascule tout seul sur un relais : les messages passent par un serveur MQTT public (EMQX, puis HiveMQ en secours), en WebSocket sécurisé. Il n'y a rien à régler.
+**Relais de secours automatique.** Si la liaison directe n'aboutit pas en quelques secondes (box qui isole les appareils, 4G, serveur PeerJS injoignable depuis le téléphone…), l'invité bascule tout seul sur un relais : les messages passent par un serveur MQTT public (shiftr.io sur le port 443, qui passe même sur les réseaux filtrés comme Eduroam, puis EMQX et HiveMQ en secours), en WebSocket sécurisé. Il n'y a rien à régler.
 
 - Les messages sont **chiffrés de bout en bout** (AES-GCM). La clé est dans le lien d'invitation, après le `#k=` : cette partie de l'adresse n'est jamais envoyée à un serveur. Un invité qui tape seulement le code de la salle utilise une clé tirée du code, donc partagez plutôt le lien.
 - Le badge **🔁 Par le relais** indique qu'un invité passe par là ; l'hôte voit dans le menu ⋯ combien de joueurs l'utilisent.

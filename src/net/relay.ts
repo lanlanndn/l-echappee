@@ -1,6 +1,7 @@
 // Relais de secours par MQTT : quand la liaison directe WebRTC n'aboutit pas (ou que le serveur de mise en
 // relation PeerJS est injoignable), hôte et invité échangent leurs messages par un broker MQTT public, en
-// WebSocket sécurisé sur le port 443/8884. Les messages sont chiffrés de bout en bout (AES-GCM).
+// WebSocket sécurisé. shiftr.io passe en premier : il écoute sur le port 443, le seul (avec le 80) que
+// laissent sortir les réseaux filtrés comme Eduroam ; EMQX (8084) et HiveMQ (8884) servent de secours. Les messages sont chiffrés de bout en bout (AES-GCM).
 //
 // Sujets : echappee-v1/<CODE>/h (vers l'hôte) et echappee-v1/<CODE>/g/<sid> (vers un invité).
 // Enveloppe chiffrée : { s: sid, m?: message } ; sans « m », c'est un simple signe de vie.
@@ -8,7 +9,12 @@
 
 import { MqttClient } from './mqtt';
 
-export const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+export const BROKERS = ['wss://public.cloud.shiftr.io/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+/** Identifiants publics demandés par certains brokers (ceux de shiftr.io sont documentés et ouverts à tous). */
+export const BROKER_AUTH: Record<string, { user: string; pass: string }> = {
+  'wss://public.cloud.shiftr.io/mqtt': { user: 'public', pass: 'public' },
+};
+const client = (url: string) => new MqttClient(url, 30, BROKER_AUTH[url]);
 const ROOT = 'echappee-v1/';
 const PING_MS = 10000;
 const DEAD_MS = 32000;
@@ -126,7 +132,7 @@ export class HostRelay {
 
   private async connect(i: number, attempt: number) {
     if (this.closed) return;
-    const c = new MqttClient(BROKERS[i]);
+    const c = client(BROKERS[i]);
     try { await c.connect(); } catch {
       setTimeout(() => this.connect(i, attempt + 1), Math.min(60000, 3000 * 2 ** attempt));
       return;
@@ -202,7 +208,7 @@ export class GuestRelayLink implements Link {
     const key = await this.key;
     for (const url of BROKERS) {
       if (this.dead) return;
-      const c = new MqttClient(url);
+      const c = client(url);
       try { await c.connect(); } catch { continue; }
       if (this.dead) { c.close(); return; }
       this.client = c;

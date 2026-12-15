@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { BROKERS, GuestRelayLink, HostRelay, importKey, isInviteKey, keyFromCode, newInviteKey, open, seal, type Link } from '../src/net/relay';
+import { BROKER_AUTH, BROKERS, GuestRelayLink, HostRelay, importKey, isInviteKey, keyFromCode, newInviteKey, open, seal, type Link } from '../src/net/relay';
 
 // ------------------------------------------------------------------ broker MQTT en mémoire (faux WebSocket)
 
@@ -31,7 +31,11 @@ class FakeWS {
   send(p: Uint8Array) {
     const type = p[0] & 0xf0;
     const [, i] = remaining(p);
-    if (type === 0x10) this.deliver([0x20, 2, 0, 0]);
+    if (type === 0x10) {
+      // Octet de drapeaux après « 00 04 MQTT 04 » : un broker à identifiants refuse (code 5) sans eux.
+      const flags = p[i + 7];
+      this.deliver([0x20, 2, 0, BROKER_AUTH[this.url] && (flags & 0xc0) !== 0xc0 ? 5 : 0]);
+    }
     else if (p[0] === 0x82) {
       const tl = (p[i + 2] << 8) | p[i + 3];
       const topic = new TextDecoder().decode(p.subarray(i + 4, i + 4 + tl));
@@ -137,8 +141,25 @@ describe('relais MQTT : hôte et invité', () => {
       const hostLinks: Link[] = [];
       const host = new HostRelay('PLMOK', Promise.all([importKey(k)]), (l) => { hostLinks.push(l); l.onData = () => l.send({ t: 'state' }); });
       open_.push(host);
-      await until(() => host.up === 1);
+      await until(() => host.up === BROKERS.length - 1);
       const guest = new GuestRelayLink('PLMOK', importKey(k), () => ({ t: 'hello' }));
+      open_.push(guest);
+      return { guest, hostLinks };
+    })();
+    await until(() => guest.open);
+    expect(hostLinks).toHaveLength(1);
+  });
+
+  it('passe par le broker du port 443 quand les autres sont filtrés (Eduroam)', async () => {
+    for (const b of BROKERS) if (!b.includes('shiftr')) down.add(b);
+    const { guest, hostLinks } = await (async () => {
+      globalThis.WebSocket = FakeWS as unknown as typeof WebSocket;
+      const k = newInviteKey();
+      const hostLinks: Link[] = [];
+      const host = new HostRelay('EDURO', Promise.all([importKey(k)]), (l) => { hostLinks.push(l); l.onData = () => l.send({ t: 'state' }); });
+      open_.push(host);
+      await until(() => host.up === 1);
+      const guest = new GuestRelayLink('EDURO', importKey(k), () => ({ t: 'hello' }));
       open_.push(guest);
       return { guest, hostLinks };
     })();
