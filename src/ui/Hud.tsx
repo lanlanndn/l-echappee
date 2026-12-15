@@ -1,6 +1,7 @@
 import type { GameState, Player } from '../engine/types';
 import { computeSheet, fmt } from '../engine/finance';
 import { DREAMS } from '../engine/data/board';
+import { professionById } from '../engine/data/professions';
 import { playerById, turnLabel } from '../engine/game';
 import { pct } from './hooks';
 import { Glyph } from './icons';
@@ -82,7 +83,10 @@ export function PlayersRail({ s, me, onView }: { s: GameState; me: string; onVie
           <button class={`rail-player ${id === cur ? 'current' : ''}`} onClick={() => onView(id)} title={`Voir la fiche de ${p.name}`}>
             <span class="row nowrap">
               <span class="avatar" style={{ background: p.color }}>{initial(p.name)}</span>
-              <span class="spacer ellipsis">{p.name}{p.id === me ? ' (vous)' : ''}</span>
+              <span class="spacer rail-id">
+                <span class="ellipsis">{p.name}{p.id === me ? ' (vous)' : ''}</span>
+                <span class="rail-job ellipsis">{professionById(p.professionId)?.emoji} {professionById(p.professionId)?.name}</span>
+              </span>
               <span class="tiny">{p.eliminated ? 'faillite' : p.ring === 'large' ? '🌊' : ''} {pct(Math.min(1, r))}</span>
             </span>
             <span class="meter thin"><span style={{ width: `${Math.min(100, r * 100)}%` }} /></span>

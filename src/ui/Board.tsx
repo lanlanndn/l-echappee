@@ -33,6 +33,12 @@ export function Board({ s, me }: { s: GameState; me: string }) {
   const eco = PHASES[s.economy.phase];
   const ringR = { large: [362, 478], manege: [212, 336] } as const;
 
+  // Case sur laquelle le joueur courant vient de tomber : mise en avant tant qu'il la joue.
+  const landed = s.phase === 'playing' && !!curP && s.pending.kind !== 'roll';
+  const isFocus = (ring: 'manege' | 'large', i: number) => landed && curP!.ring === ring && curP!.pos === i;
+  let focusEl: preact.JSX.Element | null = null;
+  let focusLabel = '';
+
   const pawns = s.players.filter((p) => !p.eliminated && s.phase !== 'lobby').map((p) => {
     const n = p.ring === 'large' ? LARGE.length : MANEGE.length;
     const sameCell = s.players.filter((q) => q.ring === p.ring && q.pos === p.pos && !q.eliminated);
@@ -49,54 +55,66 @@ export function Board({ s, me }: { s: GameState; me: string }) {
         <circle cx={C} cy={C} r={493} fill="none" stroke="var(--board-edge)" stroke-width="3" />
 
         {LARGE.map((cell, i) => {
-          const a0 = angle(i, LARGE.length) + 0.007;
-          const a1 = angle(i + 1, LARGE.length) - 0.007;
+          const focus = isFocus('large', i);
+          const a0 = angle(i, LARGE.length) + (focus ? -0.01 : 0.007);
+          const a1 = angle(i + 1, LARGE.length) - (focus ? -0.01 : 0.007);
           const mid = (a0 + a1) / 2;
           const owner = s.largeOwners[i];
           const ownerP = owner ? playerById(s, owner) : undefined;
-          const here = curP?.ring === 'large' && curP.pos === i && s.phase === 'playing';
-          let fill: string = LARGE_COLORS.business, title = '', label = '';
+          let fill: string = LARGE_COLORS.business, title = '', label = '', bubble = '';
           let glyph: Parameters<typeof SvgGlyph>[0]['name'] | null = null;
           if (cell.kind === 'business') {
             label = short(cell.cost);
+            bubble = cell.icon + ' ' + cell.name.replace(/\s*\(.*\)$/, '');
             title = `${cell.name} : ${fmt(cell.cost)}${cell.cashflow ? `, +${fmt(cell.cashflow)}/mois` : ''}${ownerP ? ` (appartient à ${ownerP.name})` : ''}`;
             if (ownerP) fill = ownerP.color;
           } else if (cell.kind === 'dream') {
             const d = DREAMS.find((x) => x.id === cell.dreamId)!;
             fill = LARGE_COLORS.dream; glyph = 'etoile'; label = short(d.cost);
+            bubble = `${d.icon} ${d.name}`;
             const who = s.players.filter((p) => p.dreamId === d.id).map((p) => p.name).join(', ');
             title = `Projet de vie : ${d.name} (${fmt(d.cost)})${who ? `. Choisi par ${who}` : ''}`;
           } else {
             const info = LARGE_EVENT_INFO[cell.kind];
             fill = cell.kind === 'don' ? LARGE_COLORS.don : LARGE_COLORS.event; glyph = EVENT_GLYPH[cell.kind];
             title = `${info.label} : ${info.help}`;
+            bubble = `${info.icon} ${info.label}`;
           }
           const g = at(glyph && label ? 444 : 422, mid);
           const l = at(glyph ? 400 : 422, mid);
-          return (
-            <g class="board-cell" key={'L' + i}>
+          const grow = focus ? 10 : 0;
+          const el = (
+            <g class={`board-cell ${landed && !focus ? 'dim' : ''}`} key={'L' + i}>
               <title>{title}</title>
-              <path d={sector(ringR.large[0], ringR.large[1], a0, a1)} fill={fill} stroke={here ? 'var(--board)' : 'none'} stroke-width="6" />
-              {glyph && <SvgGlyph name={glyph} x={g.x} y={g.y} size={30} />}
-              {label && <text x={l.x} y={l.y} text-anchor="middle" dominant-baseline="central" font-size="21" font-weight="700" fill="#fff">{label}</text>}
+              {focus && <path class="focus-halo" d={sector(ringR.large[0] - grow - 6, ringR.large[1] + grow + 6, a0 - 0.012, a1 + 0.012)} fill="none" stroke={curP!.color} stroke-width="8" />}
+              <path d={sector(ringR.large[0] - grow, ringR.large[1] + grow, a0, a1)} fill={fill} stroke={focus ? curP!.color : 'none'} stroke-width="6" />
+              {focus && <path d={sector(ringR.large[0] - grow + 7, ringR.large[1] + grow - 7, a0 + 0.012, a1 - 0.012)} fill="none" stroke="#fff" stroke-width="3" opacity="0.9" />}
+              {glyph && <SvgGlyph name={glyph} x={g.x} y={g.y} size={focus ? 36 : 30} />}
+              {label && <text x={l.x} y={l.y} text-anchor="middle" dominant-baseline="central" font-size={focus ? 24 : 21} font-weight="700" fill="#fff">{label}</text>}
             </g>
           );
+          if (focus) { focusEl = el; focusLabel = bubble; return null; }
+          return el;
         })}
 
         {MANEGE.map((cell, i) => {
           const info = MANEGE_INFO[cell];
-          const a0 = angle(i, MANEGE.length) + 0.008;
-          const a1 = angle(i + 1, MANEGE.length) - 0.008;
+          const focus = isFocus('manege', i);
+          const a0 = angle(i, MANEGE.length) + (focus ? -0.016 : 0.008);
+          const a1 = angle(i + 1, MANEGE.length) - (focus ? -0.016 : 0.008);
           const g = at(296, (a0 + a1) / 2);
-          const here = curP?.ring === 'manege' && curP.pos === i && s.phase === 'playing';
-          return (
-            <g class="board-cell" key={'M' + i}>
+          const grow = focus ? 10 : 0;
+          const el = (
+            <g class={`board-cell ${landed && !focus ? 'dim' : ''}`} key={'M' + i}>
               <title>{`${info.label} : ${info.help}`}</title>
-              <path d={sector(ringR.manege[0], ringR.manege[1], a0, a1)} fill={info.color} stroke={here ? 'var(--board)' : 'none'} stroke-width="7" />
-              {here && <path d={sector(ringR.manege[0] + 8, ringR.manege[1] - 8, a0 + 0.012, a1 - 0.012)} fill="none" stroke="#fff" stroke-width="3" opacity="0.85" />}
-              <SvgGlyph name={CELL_GLYPH[cell]} x={g.x} y={g.y} size={34} />
+              {focus && <path class="focus-halo" d={sector(ringR.manege[0] - grow - 6, ringR.manege[1] + grow + 6, a0 - 0.02, a1 + 0.02)} fill="none" stroke={curP!.color} stroke-width="8" />}
+              <path d={sector(ringR.manege[0] - grow, ringR.manege[1] + grow, a0, a1)} fill={info.color} stroke={focus ? curP!.color : 'none'} stroke-width="6" />
+              {focus && <path d={sector(ringR.manege[0] - grow + 7, ringR.manege[1] + grow - 7, a0 + 0.016, a1 - 0.016)} fill="none" stroke="#fff" stroke-width="3" opacity="0.9" />}
+              <SvgGlyph name={CELL_GLYPH[cell]} x={g.x} y={g.y} size={focus ? 42 : 34} />
             </g>
           );
+          if (focus) { focusEl = el; focusLabel = `${info.icon} ${info.label}`; return null; }
+          return el;
         })}
 
         <circle cx={C} cy={C} r={198} fill="var(--board)" />
@@ -123,6 +141,8 @@ export function Board({ s, me }: { s: GameState; me: string }) {
           </g>
         )}
 
+        {focusEl}
+
         {pawns.map(({ p, x, y }) => {
           const r = p.id === cur ? 25 : 21;
           return (
@@ -135,6 +155,21 @@ export function Board({ s, me }: { s: GameState; me: string }) {
             </g>
           );
         })}
+        {landed && focusLabel && (() => {
+          // Bulle posée sur l'anneau voisin (estompé), dans l'axe de la case, pour ne pas cacher le pion.
+          const n = curP!.ring === 'large' ? LARGE.length : MANEGE.length;
+          const pt = at(curP!.ring === 'large' ? 318 : 382, angle(curP!.pos + 0.5, n));
+          const w = Math.min(460, [...focusLabel].length * 12.5 + 34), h = 46;
+          const x = Math.max(w / 2 + 6, Math.min(1000 - w / 2 - 6, pt.x));
+          const y = Math.max(h / 2 + 6, Math.min(1000 - h / 2 - 6, pt.y));
+          return (
+            <g class="focus-bubble" key={`bubble-${curP!.id}-${curP!.ring}-${curP!.pos}`}>
+              <rect x={x - w / 2} y={y - h / 2 + 3} width={w} height={h} rx={h / 2} fill="rgba(0,0,0,0.25)" />
+              <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={h / 2} fill={INK} stroke={curP!.color} stroke-width="4" />
+              <text x={x} y={y + 1} text-anchor="middle" dominant-baseline="central" font-size="22" font-weight="700" fill="#fff">{focusLabel}</text>
+            </g>
+          );
+        })()}
       </svg>
     </div>
   );

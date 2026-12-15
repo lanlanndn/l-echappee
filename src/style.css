@@ -242,6 +242,8 @@ button.link { border: none; background: none; padding: 0; color: var(--accent); 
 .avatar.sm { width: 20px; height: 20px; font-size: 0.62rem; }
 .rail-player { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; background: transparent; font-weight: 600; }
 .rail-player.current { border-color: var(--accent); background: var(--accent-soft); }
+.rail-id { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.rail-job { font-size: 0.78rem; font-weight: 500; color: var(--ink-2); }
 .rail .card, .side .card:not(.paper), .side .kpis > div { background: color-mix(in srgb, var(--surface) 72%, transparent); box-shadow: none; }
 .meter.thin > span { background: var(--accent); }
 
@@ -429,3 +431,12 @@ table.sheet tr.head td { font-weight: 700; color: var(--ink-2); font-size: 0.78r
 .relay ol { margin: 0; padding-left: 1.2em; }
 .bad-text { color: var(--bad); }
 .home .relay { max-width: 640px; width: 100%; margin: 16px auto 0; }
+
+/* Case sur laquelle le joueur courant est tombé */
+.board-cell { transition: opacity 0.35s ease; }
+.board-cell.dim { opacity: 0.38; }
+.focus-halo { animation: focus-pulse 1.6s ease-in-out infinite; }
+.focus-bubble { animation: bubble-in 0.35s ease-out both; transform-box: fill-box; transform-origin: center; }
+@keyframes focus-pulse { 0%, 100% { stroke-opacity: 0.95; } 50% { stroke-opacity: 0.25; } }
+@keyframes bubble-in { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .focus-halo, .focus-bubble { animation: none; } }
