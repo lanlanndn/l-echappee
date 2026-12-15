@@ -295,6 +295,7 @@ export class HostSession extends Base {
   private apply(actor: string, action: Action): string | undefined {
     const r = applyAction(this.state!, actor, action);
     if (r.error) return r.error;
+    if (action.type === 'admin') this.waitKey = ''; // nouveau minuteur après une commande de l'hôte
     this.commit(r.state);
     return undefined;
   }
@@ -318,6 +319,7 @@ export class HostSession extends Base {
     this.timers = [];
     const s = this.state;
     if (!s || s.phase !== 'playing') return;
+    if (s.paused) { s.deadline = 0; this.waitKey = ''; return; }
     const waiting = waitingFor(s);
     const key = `${s.month}|${s.current}|${s.pending.kind}|${waiting.join(',')}`;
     const bots = waiting.filter((id) => playerById(s, id)?.isBot);

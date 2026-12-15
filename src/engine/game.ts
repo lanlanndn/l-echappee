@@ -157,6 +157,7 @@ function dispatch(s: GameState, actorId: string, a: Action) {
   if (s.phase !== 'playing') fail('La partie est terminée.');
   if (a.type === 'timeout') {
     if (actorId !== s.hostId) fail('Réservé à l\'hôte.');
+    if (s.paused) fail('La partie est en pause.');
     for (const pid of waitingFor(s)) {
       const p = playerById(s, pid)!;
       autoPlay(s, pid, p.isBot);
@@ -168,12 +169,80 @@ function dispatch(s: GameState, actorId: string, a: Action) {
     if (actorId !== s.hostId) fail('Seul l\'hôte peut terminer la partie.');
     return endByTime(s, 'Partie arrêtée par l\'hôte');
   }
+  if (a.type === 'admin') return admin(s, actorId, a);
+  if (s.paused && a.type !== 'leave') fail('La partie est en pause : attendez que l\'hôte la relance.');
   const p = playerById(s, actorId) ?? fail('Joueur inconnu.');
   if (p.eliminated) fail('Vous êtes éliminé·e : vous pouvez regarder la partie.');
   if (a.type === 'leave') { p.connected = false; return; }
   if (a.type === 'dream') return;
   if (isFreeAction(a)) return freeAction(s, p, a);
   turnAction(s, p, a);
+}
+
+// ---------------------------------------------------------------- gestion par l'hôte
+
+function admin(s: GameState, actorId: string, a: Extract<Action, { type: 'admin' }>) {
+  if (actorId !== s.hostId) fail('Seul l\'hôte gère la partie.');
+  const host = playerById(s, s.hostId)?.name ?? 'L\'hôte';
+  switch (a.op) {
+    case 'pause':
+      if (s.paused) fail('La partie est déjà en pause.');
+      s.paused = true;
+      s.deadline = 0;
+      log(s, `⏸️ ${host} met la partie en pause.`, undefined, 'info');
+      return toast(s, 'Partie en pause', `${host} a mis la partie en pause. Le chat reste ouvert.`);
+    case 'resume':
+      if (!s.paused) fail('La partie n\'est pas en pause.');
+      s.paused = false;
+      log(s, `▶️ ${host} relance la partie.`, undefined, 'info');
+      return toast(s, 'La partie reprend', `${host} a relancé la partie.`);
+    case 'turns': {
+      const n = Math.round(a.n ?? 0);
+      if (!n || Math.abs(n) > 40) fail('Nombre de tours invalide.');
+      const target = Math.min(200, lastMonth(s) + n);
+      if (target < s.month) fail('La partie ne peut pas finir avant le tour en cours.');
+      if (target === lastMonth(s)) fail('Durée maximale atteinte (200 tours).');
+      if (s.endMonth !== undefined) s.endMonth = target;
+      else s.settings.maxMonths = target;
+      log(s, `⏳ ${host} ${n > 0 ? 'ajoute' : 'retire'} ${Math.abs(n)} tour${Math.abs(n) > 1 ? 's' : ''} : la partie s'arrêtera à la fin du tour ${target}.`, undefined, 'info');
+      if (target === s.month) toast(s, 'Dernier tour !', `${host} a raccourci la partie : ce tour est le dernier.`);
+      else toast(s, n > 0 ? 'Tours ajoutés' : 'Tours retirés', `La partie s'arrêtera à la fin du tour ${target} (encore ${target - s.month} tour${target - s.month > 1 ? 's' : ''} après celui-ci).`);
+      return;
+    }
+    case 'timer': {
+      const n = Math.min(600, Math.max(0, Math.round(a.n ?? 0)));
+      s.settings.turnSeconds = n;
+      log(s, `⏱️ ${host} règle le temps par décision : ${n ? n + ' secondes' : 'illimité'}.`, undefined, 'info');
+      return;
+    }
+    case 'skip': {
+      const waiting = waitingFor(s);
+      if (!waiting.length) fail('Personne n\'a de décision en attente.');
+      log(s, `⏭️ ${host} fait jouer automatiquement ${waiting.map((id) => playerById(s, id)!.name).join(', ')}.`, undefined, 'info');
+      for (const pid of waiting) {
+        const p = playerById(s, pid)!;
+        autoPlay(s, pid, p.isBot);
+        if (s.phase !== 'playing') return;
+      }
+      return;
+    }
+    case 'bot': {
+      const p = playerById(s, a.playerId ?? '') ?? fail('Joueur inconnu.');
+      if (p.eliminated) fail(`${p.name} est en faillite.`);
+      if (p.isBot && !p.hostBot) fail(`${p.name} est déjà un robot.`);
+      if (p.hostBot) {
+        p.isBot = false;
+        p.hostBot = undefined;
+        log(s, `🙋 ${p.name} reprend la main.`, p.id, 'info');
+      } else {
+        p.isBot = true;
+        p.hostBot = true;
+        log(s, `🤖 ${host} confie ${p.name} à un robot. Il ou elle reprendra la main en revenant.`, p.id, 'info');
+      }
+      return;
+    }
+  }
+  fail('Commande inconnue.');
 }
 
 const FREE = new Set(['trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'offer_loan', 'answer_offer']);
@@ -195,6 +264,11 @@ function join(s: GameState, actorId: string, a: Extract<Action, { type: 'join' }
   const existing = playerById(s, seatOf(s, actorId));
   if (existing) {
     existing.connected = true;
+    if (existing.hostBot && s.phase === 'playing') {
+      existing.isBot = false;
+      existing.hostBot = undefined;
+      log(s, `🙋 ${existing.name} revient et reprend la main.`, existing.id, 'info');
+    }
     if (s.phase === 'lobby') { existing.name = clean(a.name) || existing.name; if (a.color) existing.color = a.color; }
     return;
   }
@@ -209,7 +283,7 @@ function join(s: GameState, actorId: string, a: Extract<Action, { type: 'join' }
 
 /** Arrivée en cours de partie : le nouveau joueur reprend la place (et la fiche) d'un robot encore en course. */
 function takeBotSeat(s: GameState, actorId: string, a: Extract<Action, { type: 'join' }>) {
-  const bot = s.players.find((p) => p.isBot && !p.eliminated)
+  const bot = s.players.find((p) => p.isBot && !p.hostBot && !p.eliminated)
     ?? fail('La partie a déjà commencé et aucun robot n\'est libre : seuls les joueurs inscrits avant le lancement peuvent la rejoindre.');
   const was = bot.name;
   bot.isBot = false;
@@ -353,7 +427,7 @@ function snapshot(s: GameState) {
       cash: round(p.cash),
     };
   }
-  s.history.push({ m: s.month, data });
+  s.history.push({ m: s.month, data, prices: { ...s.economy.prices }, re: s.economy.reIndex, ph: s.economy.phase });
 }
 
 function amortize(bal: number, pay: number, rate: number) {
