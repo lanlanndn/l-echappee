@@ -486,6 +486,28 @@ describe('bourse', () => {
     expect(up).toBeLessThan(130);
   });
 
+  it('Novalis est très agitée après son introduction, dans le sens du premier mois, puis se stabilise', () => {
+    const early: number[] = [], late: number[] = [];
+    let follow = 0, n = 0;
+    for (let seed = 1; seed <= 120; seed++) {
+      const e = initEconomy({ rng: seed });
+      const h = { rng: seed * 131 };
+      e.prices.NOVA = 20; e.ipo = 'NOVA';
+      let prev = 20, after1 = 0;
+      for (let m = 1; m <= 24; m++) {
+        stepEconomy(e, h);
+        const r = Math.abs(Math.log(e.prices.NOVA / prev)); prev = e.prices.NOVA;
+        if (m === 1) after1 = prev;
+        if (m <= 3) early.push(r); else if (m > 15) late.push(r);
+        if (m === 6) { n++; if ((after1 > 20) === (prev > after1)) follow++; }
+      }
+      expect(e.young?.NOVA).toBeUndefined();
+    }
+    const med = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+    expect(med(early)).toBeGreaterThan(med(late) * 2.5);
+    expect(follow / n).toBeGreaterThan(0.7);
+  });
+
   it('une ancienne sauvegarde sans indice des prix ni volatilité avance sans erreur', () => {
     const e = initEconomy({ rng: 1 });
     delete e.cpi; delete e.fear; delete e.trend;

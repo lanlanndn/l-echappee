@@ -37,9 +37,9 @@ export const INSTRUMENTS: Instrument[] = [
     help: 'Aucun revenu, volatilité extrême, emballements et paniques qui durent plusieurs mois. Plus-values taxées à 30 %.' },
   { symbol: 'SCPI', name: 'SCPI Pierre Rendement', kind: 'scpi', price: 200, range: [170, 220], dividend: 0.85, beta: 0.2, vol: 0.004, pea: false, saleFactor: 0.9,
     help: 'Immobilier « papier » : on achète des parts, on touche des loyers (≈ 5 %/an), sans gestion. Frais d\'entrée : on revend à 90 % du prix.' },
-  { symbol: 'NOVA', name: 'Novalis (jeune pousse IA)', kind: 'action', price: 20, range: [4, 80], dividend: 0, beta: 1.8, vol: 0.12, pea: true, ipo: true,
-    jump: { p: 0.1, size: 0.35 }, momentum: 0.25,
-    help: 'Jeune entreprise d\'intelligence artificielle, cotée seulement après son introduction en bourse. Aucun dividende, très volatile les premiers mois.' },
+  { symbol: 'NOVA', name: 'Novalis (jeune pousse IA)', kind: 'action', price: 20, range: [2, 400], dividend: 0, beta: 1.5, vol: 0.07, pea: true, ipo: true,
+    jump: { p: 0.05, size: 0.25 }, momentum: 0.15,
+    help: 'Jeune entreprise d\'intelligence artificielle, cotée seulement après son introduction en bourse. Ses premiers mois sont extrêmement agités, à la hausse ou à la baisse, puis le titre se stabilise. Aucun dividende.' },
 ];
 
 export const instrument = (s: string) => INSTRUMENTS.find((i) => i.symbol === s)!;

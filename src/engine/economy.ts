@@ -113,24 +113,40 @@ function stepPrices(e: Economy, h: RngHolder, cfg: (typeof PHASES)[EcoPhase], ou
       e.prices[sym] = Math.round(Math.min(Math.max(np, lo * 0.94), hi * 1.05) * 100) / 100;
       continue;
     }
-    let r = inst.beta * market + fear * inst.vol * gauss(h) + (inst.momentum ?? 0) * (trend[sym] ?? 0);
+    const young = e.young?.[sym];
+    // Jeune titre : volatilité décuplée qui retombe en quelques mois (×4 au début, ≈ ×1,5 après 6 mois).
+    const boost = young ? 1 + 3 * Math.exp(-young.age / 4) : 1;
+    let r = inst.beta * market + fear * boost * inst.vol * gauss(h) + (inst.momentum ?? 0) * (trend[sym] ?? 0);
     // Hors de la fourchette habituelle : rappel en proportion de l'écart, et une bulle trop gonflée finit par éclater.
+    // Pas pendant les premiers mois d'un jeune titre : il cherche encore son prix.
     const dev = p > hi ? Math.log(p / hi) : p < lo ? Math.log(p / lo) : 0;
-    r -= 0.2 * dev;
-    if (dev > 0 && next(h) < Math.min(0.4, dev * 0.7)) {
-      r -= 0.25 + next(h) * 0.3;
-      out.push(`💥 ${inst.name} : la bulle éclate, le cours dégringole.`);
+    if (!young || young.age > 8) {
+      r -= 0.2 * dev;
+      if (dev > 0 && next(h) < Math.min(0.4, dev * 0.7)) {
+        r -= 0.25 + next(h) * 0.3;
+        out.push(`💥 ${inst.name} : la bulle éclate, le cours dégringole.`);
+      }
     }
-    if (inst.jump && next(h) < inst.jump.p) r += inst.jump.size * (next(h) < 0.5 ? -1 : 1) * (0.6 + next(h) * 0.8);
+    if (inst.jump && next(h) < inst.jump.p * boost) r += inst.jump.size * (next(h) < 0.5 ? -1 : 1) * (0.6 + next(h) * 0.8);
+    if (young) {
+      // La tendance du premier mois se prolonge en s'essoufflant, puis le titre se stabilise.
+      r += young.dir * 0.22 * Math.exp(-young.age / 3);
+      young.age++;
+      if (young.age >= 15) {
+        delete e.young![sym];
+        out.push(`⚖️ ${inst.name} se stabilise : après ses premiers mois agités, le titre bouge comme une action de croissance ordinaire.`);
+      }
+    }
     if (e.ipo === sym) {
-      // Premier mois de cotation : une chance sur deux de s'envoler ou de chuter.
+      // Premier mois de cotation : une chance sur deux de s'envoler ou de chuter, puis des mois très agités dans le même sens.
       const up = next(h) < 0.5;
-      const mult = up ? 1.6 + next(h) * 0.8 : 0.35 + next(h) * 0.25;
+      const mult = up ? 1.5 + next(h) * 0.9 : 0.4 + next(h) * 0.25;
       r = Math.log(mult);
       e.ipo = undefined;
+      e.young = { ...e.young, [sym]: { age: 1, dir: up ? 1 : -1 } };
       out.push(up
-        ? `🚀 ${inst.name} : premier mois de cotation triomphal, le cours est multiplié par ${mult.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}.`
-        : `💥 ${inst.name} : l'introduction en bourse tourne mal, le cours perd ${Math.round((1 - mult) * 100)} %.`);
+        ? `🚀 ${inst.name} : premier mois de cotation triomphal, le cours est multiplié par ${mult.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}. Les prochains mois s'annoncent très agités.`
+        : `💥 ${inst.name} : l'introduction en bourse tourne mal, le cours perd ${Math.round((1 - mult) * 100)} %. Les prochains mois s'annoncent très agités.`);
     }
     trend[sym] = Math.max(-0.3, Math.min(0.3, r - inst.beta * cfg.drift));
     e.prices[sym] = Math.max(0.5, Math.round(p * Math.exp(r) * 100) / 100);

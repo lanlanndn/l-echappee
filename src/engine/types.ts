@@ -111,6 +111,7 @@ export interface Economy {
   fear?: number; // multiplicateur de volatilité du marché (1 = normal), monte après les chocs puis retombe
   trend?: Record<string, number>; // rendement du mois précédent hors conjoncture, prolongé par l'élan (momentum)
   ipoPrices?: Record<string, number>; // prix d'introduction en bourse de chaque titre introduit en cours de partie
+  young?: Record<string, { age: number; dir: 1 | -1 }>; // titres récemment introduits : mois de cotation et sens du premier mois
   ipo?: string; // titre tout juste introduit en bourse : son premier mois de cotation tranche (envol ou chute)
 }
 
