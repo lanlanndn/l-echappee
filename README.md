@@ -28,6 +28,7 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
 - **Inflation annuelle** : les loyers sont indexés sur l'IRL et les salaires suivent partiellement.
 - **Découvert renouvelable à 19 %** si un paiement n'est pas couvert, puis surendettement.
 - **Autres systèmes** : chômage indemnisé (ARE), formation, livret A, prévoyance, garantie loyers impayés, DPE.
+- **Tout se passe à Angers** : appartements, immeubles, boulangerie, laverie, food-trucks… chaque bien a une adresse dans le centre-ville. Une maquette 3D, tirée des données de l'IGN, montre les bâtiments libres en blanc et les biens achetés à la couleur de leur propriétaire. Les réseaux et les affaires nationales n'ont pas d'adresse.
 - **Entre joueurs** : enchères sous pli fermé sur les affaires refusées, cartes bourse réservées à celui qui les pioche, prêts entre joueurs, chat.
 - **Pédagogie** : un bilan de fin de partie avec graphiques, et le simulateur « Ma vraie vie ».
 
@@ -38,8 +39,8 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
 3. Ajoutez des robots si vous êtes moins de 4, choisissez vos projets de vie, puis lancez la partie.
 
 **L'écran de jeu** fonctionne sur ordinateur, tablette et smartphone :
-- **Sur ordinateur**, le plateau est au centre et l'action du tour est posée juste dessous. À gauche, vous voyez les joueurs, le journal et le chat. À droite, votre situation : la jauge de liberté, quatre chiffres clés et le résumé du mois. La fiche détaillée, la bourse, les joueurs, le journal et le chat s'ouvrent dans un panneau latéral, que vous fermez avec `Échap`.
-- **Sur smartphone**, les onglets sont en bas de l'écran. L'action du tour s'affiche dans un tiroir : il s'ouvre quand c'est à vous de jouer et se réduit sinon. Depuis un autre onglet, un bouton « À vous de jouer » vous ramène au plateau.
+- **Sur ordinateur**, le plateau est au centre et l'action du tour est posée juste dessous. À gauche, vous voyez les joueurs, le journal, le chat et la carte d'Angers. À droite, votre situation : la jauge de liberté, quatre chiffres clés et le résumé du mois. La fiche détaillée, la bourse, les joueurs, le journal et le chat s'ouvrent dans un panneau latéral, que vous fermez avec `Échap`.
+- **Sur smartphone**, les onglets sont en bas de l'écran, et la vignette « Angers 3D », à côté des joueurs, ouvre la carte. L'action du tour s'affiche dans un tiroir : il s'ouvre quand c'est à vous de jouer et se réduit sinon. Depuis un autre onglet, un bouton « À vous de jouer » vous ramène au plateau.
 - **Le menu ⋯** donne accès au lien d'invitation, au journal, aux règles, au simulateur « Ma vraie vie » et au bouton pour quitter.
 
 **Conseils pour l'hôte :**
