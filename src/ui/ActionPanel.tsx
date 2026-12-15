@@ -2,12 +2,12 @@ import { useState } from 'preact/hooks';
 import type { Action, ApportChoice, GameState, Player } from '../engine/types';
 import { dealById, marketById, choiceById } from '../engine/data/cards';
 import type { DealCard } from '../engine/data/cards';
-import { LARGE, DREAMS, MANEGE, MANEGE_INFO, LARGE_EVENT_INFO } from '../engine/data/board';
+import { LARGE, DREAMS, MANEGE, MANEGE_INFO, LARGE_EVENT_INFO, LARGE_SMALL } from '../engine/data/board';
 import { Glyph, CELL_GLYPH, EVENT_GLYPH, LARGE_COLORS, type GlyphName } from './icons';
 import type { LargeBusiness } from '../engine/data/board';
 import { instrument } from '../engine/data/instruments';
 import { fmt, computeSheet } from '../engine/finance';
-import { playerById, quoteProperty, marketEligible, dreamCost, formationCost, waitingFor, FEE } from '../engine/game';
+import { playerById, quoteProperty, marketEligible, dreamCost, formationCost, waitingFor, FEE, shareOf, LARGE_SHARES } from '../engine/game';
 import { pct, rate } from './hooks';
 
 type Act = (a: Action) => Promise<void>;
@@ -111,40 +111,70 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
     }
     case 'large_business': {
       const cell = LARGE[pd.cell] as LargeBusiness;
-      if (pd.owner) {
+      const alt = LARGE_SMALL.find((x) => x.id === pd.alt);
+      const current = s.largeOwners[pd.cell] === cur.id ? shareOf(s, pd.cell) : 0;
+      let main;
+      if (pd.closed) {
+        main = <p class="small muted">{cell.icon} « {cell.name} » {current ? 'est déjà à vous' : 'n\'est plus à vendre'}.</p>;
+      } else if (pd.owner) {
         const owner = playerById(s, pd.owner);
+        const share = shareOf(s, pd.cell);
         const price = pd.price ?? cell.cost;
-        body = (
-          <div class="col">
+        main = (
+          <div class="card col">
             <h3>{cell.icon} {cell.name}</h3>
-            <p>Cette entreprise appartient à <b>{owner?.name}</b>. Vous pouvez lancer une <b>OPA</b> : il ou elle ne peut pas refuser, encaisse le prix et vous cède la rente.</p>
+            <p class="small">{share < 1 ? `${Math.round(share * 100)} % de cette entreprise appartiennent` : 'Cette entreprise appartient'} à <b>{owner?.name}</b>. Vous pouvez lancer une <b>OPA</b> : il ou elle ne peut pas refuser, encaisse le prix et vous cède la rente.</p>
             <div class="facts">
               <div><span>Prix de l'OPA</span><b>{fmt(price)}</b></div>
-              <div><span>Rente mensuelle</span><b class="good">+{fmt(cell.cashflow)}</b></div>
-              <div><span>Votre trésorerie</span><b>{fmt(cur.cash)}</b></div>
+              <div><span>Rente mensuelle</span><b class="good">+{fmt(cell.cashflow * share)}</b></div>
             </div>
+            <div class="row"><button class="primary" disabled={!mine || cur.cash < price} onClick={() => act({ type: 'buy' })}>Lancer l'OPA</button></div>
+          </div>
+        );
+      } else {
+        const shares = cell.dice ? [1] : LARGE_SHARES.filter((x) => x > current);
+        main = (
+          <div class="card col">
+            <h3>{cell.icon} {cell.name}{current > 0 && <span class="pill">vous en détenez {Math.round(current * 100)} %</span>}</h3>
+            <div class="facts">
+              <div><span>Investissement</span><b>{fmt(cell.cost)}</b></div>
+              {cell.cashflow > 0 && <div><span>Rente mensuelle</span><b class="good">+{fmt(cell.cashflow)}</b></div>}
+              {cell.cashWin && <div><span>Gain si réussite</span><b class="good">{fmt(cell.cashWin)}</b></div>}
+              {cell.dice && <div><span>Réussite si le dé fait</span><b>{cell.dice.join(' ou ')}</b></div>}
+            </div>
+            {cell.dice
+              ? <p class="small muted">Pari risqué, sans participation possible : en cas d'échec, la mise est perdue et l'affaire reste disponible pour les autres.</p>
+              : <p class="small muted">Trop cher ? Prenez une participation : vous payez et touchez la rente au prorata, et vous pourrez compléter en repassant ici. Il manque de l'argent ? Empruntez ou revendez une partie de votre patrimoine (onglet Ma fiche).</p>}
             <div class="row">
-              <button class="primary" disabled={!mine || cur.cash < price} onClick={() => act({ type: 'buy' })}>Lancer l'OPA</button>
-              <button disabled={!mine} onClick={() => act({ type: 'pass' })}>Passer</button>
+              {shares.map((sh) => {
+                const cost = Math.round(cell.cost * (sh - current));
+                return (
+                  <button class={sh === 1 ? 'primary' : ''} disabled={!mine || cur.cash < cost} onClick={() => act({ type: 'buy', share: sh })}>
+                    {cell.dice ? 'Tenter ma chance' : sh === 1 ? (current ? 'Compléter à 100 %' : 'Acheter 100 %') : `${Math.round(sh * 100)} %`}
+                    <span class="tiny" style={{ display: 'block', color: 'inherit', opacity: 0.8 }}>{fmt(cost)}{!cell.dice && ` · +${fmt(cell.cashflow * (sh - current))}/mois`}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         );
-        break;
       }
       body = (
         <div class="col">
-          <h3>{cell.icon} {cell.name}</h3>
-          <div class="facts">
-            <div><span>Investissement</span><b>{fmt(cell.cost)}</b></div>
-            {cell.cashflow > 0 && <div><span>Rente mensuelle</span><b class="good">+{fmt(cell.cashflow)}</b></div>}
-            {cell.cashWin && <div><span>Gain si réussite</span><b class="good">{fmt(cell.cashWin)}</b></div>}
-            {cell.dice && <div><span>Réussite si le dé fait</span><b>{cell.dice.join(' ou ')}</b></div>}
-          </div>
-          {cell.dice && <p class="small muted">Pari risqué : en cas d'échec, la mise est perdue et l'affaire reste disponible pour les autres.</p>}
-          <div class="row">
-            <button class="primary" disabled={!mine || cur.cash < cell.cost} onClick={() => act({ type: 'buy' })}>{cell.dice ? 'Tenter ma chance' : 'Acheter'}</button>
-            <button disabled={!mine} onClick={() => act({ type: 'pass' })}>Passer</button>
-          </div>
+          {main}
+          {alt && (
+            <div class="card col">
+              <h3>{alt.icon} Ou bien : {alt.name}</h3>
+              <p class="small muted">Une petite affaire plus abordable, à prendre à la place.</p>
+              <div class="facts">
+                <div><span>Investissement</span><b>{fmt(alt.cost)}</b></div>
+                <div><span>Rente mensuelle</span><b class="good">+{fmt(alt.cashflow)}</b></div>
+              </div>
+              <div class="row"><button disabled={!mine || cur.cash < alt.cost} onClick={() => act({ type: 'buy', alt: true })}>Acheter la petite affaire</button></div>
+            </div>
+          )}
+          <p class="small">Votre trésorerie : <b class={cur.cash < 0 ? 'bad' : ''}>{fmt(cur.cash)}</b></p>
+          <div class="row"><button disabled={!mine} onClick={() => act({ type: 'pass' })}>Passer</button></div>
         </div>
       );
       break;
@@ -167,7 +197,8 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
     case 'end':
       body = mine ? (
         <div class="col">
-          <p class="muted small">Avant de finir, vous pouvez acheter ou vendre en bourse, placer sur le livret A, emprunter ou rembourser (onglets à droite).</p>
+          {cur.ring === 'large' && cur.cash < 0 && <p class="bad small"><b>À découvert de {fmt(-cur.cash)}.</b> Revendez des titres, des biens ou des entreprises (onglet Ma fiche) avant de finir : sinon, à la fin du tour, livret et titres partent d'abord, puis la vente forcée (immobilier à 80 %, entreprises à moitié prix), et si cela ne suffit pas, retour au Manège.</p>}
+          <p class="muted small">Avant de finir, vous pouvez acheter ou vendre en bourse, placer sur le livret A, emprunter ou rembourser{cur.ring === 'large' ? ', revendre une partie de votre patrimoine' : ''} (onglets à droite).</p>
           <div><button class="primary big" onClick={() => act({ type: 'end_turn' })}>Fin du tour ➜</button></div>
         </div>
       ) : <p class="muted">{cur.name} termine son tour…</p>;

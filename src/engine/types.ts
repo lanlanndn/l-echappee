@@ -9,11 +9,12 @@ export type ApportChoice = 'min' | 'moitie' | 'comptant';
 export interface Debt {
   id: string;
   label: string;
-  kind: 'immo_rp' | 'etudiant' | 'auto' | 'conso' | 'revolving' | 'joueur';
+  kind: 'immo_rp' | 'etudiant' | 'auto' | 'conso' | 'revolving' | 'joueur' | 'pro';
   balance: number;
   payment: number; // mensualité
   annualRate: number; // ex. 0.035
   creditorId?: string; // prêt entre joueurs
+  large?: boolean; // contracté sur le Grand Large : remboursé à la paie et déduit de la progression
 }
 
 export interface Property {
@@ -88,6 +89,7 @@ export interface Player {
   largeLaps?: number; // Grand Large : tours complets du plateau (le projet de vie se débloque après le premier)
   largeEntries?: number; // nombre de sorties du Manège (le gros capital n'est levé qu'à la première)
   divorced?: boolean; // on ne divorce qu'une fois
+  largeSmall?: { uid: string; id: string; name: string; cost: number; cashflow: number; icon: string }[]; // petites affaires du Grand Large
   eliminated: boolean;
   monthsPlayed: number;
   hostBot?: boolean; // confié à un robot par l'hôte : le joueur reprend la main en revenant
@@ -121,7 +123,7 @@ export type Pending =
   | { kind: 'auction'; cardId: string; seller: string; bidders: string[]; bids: Record<string, number | null> }
   | { kind: 'market'; cardId: string; waiting: string[] }
   | { kind: 'choice'; cardId: string; source: 'vie' | 'cell' }
-  | { kind: 'large_business'; cell: number; owner?: string; price?: number }
+  | { kind: 'large_business'; cell: number; owner?: string; price?: number; alt?: string; closed?: boolean } // alt : petite affaire proposée en alternative ; closed : la case elle-même n'est pas à vendre
   | { kind: 'large_dream'; cell: number }
   | { kind: 'end' };
 
@@ -167,6 +169,7 @@ export interface GameState {
   decks: Record<string, string[]>;
   economy: Economy;
   largeOwners: Record<number, string>; // case → propriétaire
+  largeShares?: Record<number, number>; // case → part détenue par le propriétaire (1 si absente)
   dreamMarks: Record<string, string[]>; // projet → joueurs ayant « gêné »
   offers: Offer[];
   log: LogEntry[];
@@ -189,7 +192,7 @@ export type Action =
   | { type: 'dream'; dreamId: string }
   | { type: 'roll'; dice?: number }
   | { type: 'pick_deal'; size: 'small' | 'big' }
-  | { type: 'buy'; apport?: ApportChoice; qty?: number }
+  | { type: 'buy'; apport?: ApportChoice; qty?: number; share?: number; alt?: boolean } // Grand Large : part visée (0,25 à 1) ou petite affaire
   | { type: 'pass' }
   | { type: 'bid'; amount: number | null }
   | { type: 'market_sell'; ids: string[] }
@@ -197,6 +200,7 @@ export type Action =
   | { type: 'trade'; symbol: string; qty: number } // qty > 0 achat, < 0 vente
   | { type: 'livret'; amount: number } // > 0 dépôt, < 0 retrait
   | { type: 'borrow'; amount: number }
+  | { type: 'large_sell'; what: 'property' | 'company' | 'business' | 'small'; id: string } // Grand Large : revendre un bien
   | { type: 'repay'; debtId: string; amount: number }
   | { type: 'toggle_insurance' }
   | { type: 'toggle_gli'; propertyId: string }

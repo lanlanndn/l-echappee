@@ -181,7 +181,7 @@ export function Rules({ onClose }: { onClose: () => void }) {
         <h3>Gagner</h3>
         <ul>
           <li>Sortir du Manège : votre <b>revenu passif net d'impôt</b> couvre vos <b>dépenses</b>. Vous rejoignez alors le Grand Large et levez auprès d'investisseurs un capital de plusieurs mois de rente (50 par défaut). Si vous retombez au Manège puis en ressortez, ils ne mettent plus que 12 mois de rente.</li>
-          <li>Sur le Grand Large, gagnez en achetant votre <b>projet de vie</b>, ou en augmentant votre rente de l'objectif fixé (20 000 €/mois par défaut).</li>
+          <li>Sur le Grand Large, gagnez en achetant votre <b>projet de vie</b>, ou en augmentant votre rente de l'objectif fixé (25 000 €/mois par défaut). Les mensualités des crédits pris sur le Grand Large sont déduites de cette progression.</li>
           <li><b>Sprint final</b> : dès que le premier joueur sort du Manège, il reste un nombre de tours fixe (12 par défaut), quitte à prolonger la partie au-delà de la durée prévue : le Grand Large a le temps de se jouer. Les autres ont jusque-là pour s'échapper à leur tour. Le jeu prévient 3 tours avant la fin, puis au dernier tour.</li>
           <li>Si le temps imparti s'écoule, ou si l'hôte termine la partie, le joueur le plus avancé gagne : d'abord le Grand Large, puis le meilleur ratio de liberté, puis le meilleur patrimoine net.</li>
         </ul>
@@ -208,16 +208,19 @@ export function Rules({ onClose }: { onClose: () => void }) {
         <ul>
           <li><b>Enchères</b> : si vous refusez une affaire immobilière ou une entreprise, les autres peuvent vous racheter le droit de l'acheter.</li>
           <li><b>Enchères sous pli fermé</b> : chacun fait son offre sans voir celle des autres. La meilleure l'emporte.</li>
-          <li><b>Prêts entre joueurs</b> : proposez un prêt (montant, taux, durée) depuis l'onglet Joueurs ; les remboursements sont automatiques. Seuls les intérêts comptent comme revenu passif pour le prêteur. On ne prête pas à un joueur du Grand Large.</li>
+          <li><b>Prêts entre joueurs</b> : proposez un prêt (montant, taux, durée) depuis l'onglet Joueurs ; les remboursements sont automatiques. Seuls les intérêts comptent comme revenu passif pour le prêteur. On peut aussi prêter à un joueur du Grand Large : il rembourse à chaque paie.</li>
           <li><b>Projets de vie</b> : poser votre pion sur le projet de vie d'un autre ajoute une fois son prix pour lui (une seule fois par joueur).</li>
         </ul>
         <h3>Le Grand Large</h3>
         <ul>
           <li>À chaque tour, vous touchez 3 mois de rente, plus les dividendes et intérêts nets de vos placements. Vous ne travaillez plus, mais il faut toujours vivre : votre <b>train de vie</b> (logement, vie courante, enfants, prévoyance, sans les crédits) est prélevé et suit l'inflation.</li>
           <li><b>Entreprises</b> : achetez-les pour augmenter votre rente. Certaines sont des paris (brevet, film, start-up : il faut faire 5 ou 6 au dé) : en cas d'échec, la mise est perdue.</li>
+          <li><b>Choisir son achat</b> : sur chaque case entreprise, une <b>petite affaire</b> (20 000 à 60 000 €) est aussi proposée : vous prenez l'une ou l'autre. Vous pouvez aussi prendre une <b>participation</b> de 25 % ou 50 % dans une entreprise (sauf les paris), et la compléter en repassant dessus.</li>
+          <li><b>Prêt professionnel</b> : à 6 % sur 7 ans, tant que vos mensualités restent sous 40 % de votre rente. Elles sont payées à chaque paie et déduites de votre progression vers l'objectif.</li>
+          <li><b>Revendre son patrimoine</b> (onglet Ma fiche) : vos biens du Manège au prix du marché moins 7 % de frais, le crédit restant étant soldé ; vos entreprises et petites affaires à 85 % de leur prix. La rente qu'ils rapportaient disparaît.</li>
           <li><b>OPA</b> : si vous tombez sur l'entreprise d'un adversaire, vous pouvez la lui racheter à 1,5 fois sa valeur. Il ne peut pas refuser : il encaisse le prix et perd la rente.</li>
           <li><b>Projet de vie</b> : il faut d'abord boucler un tour complet du Grand Large (études, permis, montage financier). Ensuite, tombez sur sa case avec assez de trésorerie pour l'acheter et gagner.</li>
-          <li><b>Coups durs</b> : contrôle fiscal (12 mois de rente), procès (18 mois) et divorce (30 mois, une seule fois par joueur). On paie avec la trésorerie, puis le livret A et les titres. Si cela ne suffit pas, vos entreprises sont vendues en urgence à moitié prix, et si cela ne suffit toujours pas, vous <b>retournez au Manège</b> reprendre votre métier. Le train de vie fonctionne de la même façon. Le krach fait chuter la bourse de tout le monde.</li>
+          <li><b>Coups durs</b> : contrôle fiscal (8 mois de votre rente de départ), procès (12 mois) et divorce (20 mois, une seule fois par joueur). Si votre trésorerie ne suffit pas, vous êtes <b>à découvert</b> : vous avez jusqu'à la fin de votre tour pour revendre de quoi payer. Sinon, le livret A et les titres partent d'abord, puis la vente forcée (immobilier à 80 %, entreprises à moitié prix), et si cela ne suffit toujours pas, vous <b>retournez au Manège</b> reprendre votre métier. Le train de vie et les crédits fonctionnent de la même façon. Le krach fait chuter la bourse de tout le monde.</li>
           <li><b>Mécénat</b> : donnez 10 % de votre rente mensuelle, puis choisissez 1, 2 ou 3 dés à chaque tour pour viser les bonnes cases.</li>
         </ul>
         <div class="row" style={{ marginTop: 14 }}><button class="primary" onClick={onClose}>Compris !</button></div>

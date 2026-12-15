@@ -278,7 +278,7 @@ function Lobby({ s, session, act, link, copy }: { s: GameState; session: Session
           </label>
           <label class="field">Objectif sur le Grand Large
             <select disabled={!host} value={s.settings.largeGoal} onChange={(e) => act({ type: 'settings', settings: { largeGoal: +(e.target as HTMLSelectElement).value } })}>
-              {[10000, 20000, 30000, 50000].map((g) => <option value={g}>+{g.toLocaleString('fr-FR')} €/mois</option>)}
+              {[10000, 20000, 25000, 30000, 50000].map((g) => <option value={g}>+{g.toLocaleString('fr-FR')} €/mois{g === 25000 ? ' (conseillé)' : ''}</option>)}
             </select>
           </label>
           <label class="field">Sprint final
