@@ -11,6 +11,7 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
 - **Victoire** : acheter votre projet de vie, ou augmenter votre rente de 20 000 €/mois. À défaut, la partie s'arrête au temps limite et le meilleur ratio de liberté gagne.
 - **Sprint final** : dès que le premier joueur sort du Manège, il reste 6 tours (réglable). Le jeu prévient 3 tours avant la fin, puis au dernier tour.
 - **Grand Large** : OPA sur les entreprises des adversaires, dividendes de vos placements, et aléas (contrôle fiscal, procès, divorce) qui frappent tout le patrimoine liquide.
+- **Holding et SCI** : sur le Grand Large, vos entreprises passent dans une holding et vos biens dans une SCI (onglet Holding, avec l'arbre des sociétés et les flux d'argent). Vous choisissez votre rémunération (salaire, dividendes, réserve), la holding achète et emprunte, les autres joueurs peuvent acheter des parts de votre SCI, et le prix de revente suit la conjoncture. Fiscalité volontairement légère.
 
 ### Les systèmes réalistes
 

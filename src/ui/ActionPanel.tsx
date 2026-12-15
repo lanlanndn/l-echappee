@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { investable, structNet } from '../engine/structures';
 import type { Action, ApportChoice, GameState, Player } from '../engine/types';
 import { dealById, marketById, choiceById } from '../engine/data/cards';
 import type { DealCard } from '../engine/data/cards';
@@ -128,7 +129,7 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
               <div><span>Prix de l'OPA</span><b>{fmt(price)}</b></div>
               <div><span>Rente mensuelle</span><b class="good">+{fmt(cell.cashflow * share)}</b></div>
             </div>
-            <div class="row"><button class="primary" disabled={!mine || cur.cash < price} onClick={() => act({ type: 'buy' })}>Lancer l'OPA</button></div>
+            <div class="row"><button class="primary" disabled={!mine || investable(cur) < price} onClick={() => act({ type: 'buy' })}>Lancer l'OPA</button></div>
           </div>
         );
       } else {
@@ -144,12 +145,12 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
             </div>
             {cell.dice
               ? <p class="small muted">Pari risqué, sans participation possible : en cas d'échec, la mise est perdue et l'affaire reste disponible pour les autres.</p>
-              : <p class="small muted">Trop cher ? Prenez une participation : vous payez et touchez la rente au prorata, et vous pourrez compléter en repassant ici. Il manque de l'argent ? Empruntez ou revendez une partie de votre patrimoine (onglet Ma fiche).</p>}
+              : <p class="small muted">Trop cher ? Prenez une participation : vous payez et touchez la rente au prorata, et vous pourrez compléter en repassant ici. Il manque de l'argent ? La holding peut emprunter, ou vous pouvez revendre une partie de votre patrimoine (onglet Holding).</p>}
             <div class="row">
               {shares.map((sh) => {
                 const cost = Math.round(cell.cost * (sh - current));
                 return (
-                  <button class={sh === 1 ? 'primary' : ''} disabled={!mine || cur.cash < cost} onClick={() => act({ type: 'buy', share: sh })}>
+                  <button class={sh === 1 ? 'primary' : ''} disabled={!mine || investable(cur) < cost} onClick={() => act({ type: 'buy', share: sh })}>
                     {cell.dice ? 'Tenter ma chance' : sh === 1 ? (current ? 'Compléter à 100 %' : 'Acheter 100 %') : `${Math.round(sh * 100)} %`}
                     <span class="tiny" style={{ display: 'block', color: 'inherit', opacity: 0.8 }}>{fmt(cost)}{!cell.dice && ` · +${fmt(cell.cashflow * (sh - current))}/mois`}</span>
                   </button>
@@ -170,10 +171,10 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
                 <div><span>Investissement</span><b>{fmt(alt.cost)}</b></div>
                 <div><span>Rente mensuelle</span><b class="good">+{fmt(alt.cashflow)}</b></div>
               </div>
-              <div class="row"><button disabled={!mine || cur.cash < alt.cost} onClick={() => act({ type: 'buy', alt: true })}>Acheter la petite affaire</button></div>
+              <div class="row"><button disabled={!mine || investable(cur) < alt.cost} onClick={() => act({ type: 'buy', alt: true })}>Acheter la petite affaire</button></div>
             </div>
           )}
-          <p class="small">Votre trésorerie : <b class={cur.cash < 0 ? 'bad' : ''}>{fmt(cur.cash)}</b></p>
+          <p class="small">Votre trésorerie : <b class={cur.cash < 0 ? 'bad' : ''}>{fmt(cur.cash)}</b>{cur.holdingCo && <> · holding : <b>{fmt(cur.holdingCo.cash)}</b> <span class="tiny">(elle paie d'abord ; vous complétez en compte courant)</span></>}</p>
           <div class="row"><button disabled={!mine} onClick={() => act({ type: 'pass' })}>Passer</button></div>
         </div>
       );
@@ -185,9 +186,9 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
       body = (
         <div class="col">
           <h3>{d.icon} Votre projet de vie : {d.name}</h3>
-          <p>Prix : <b>{fmt(cost)}</b>{cost > d.cost && <span class="bad"> (multiplié par les jetons des adversaires)</span>}. Votre trésorerie : {fmt(cur.cash)}.</p>
+          <p>Prix : <b>{fmt(cost)}</b>{cost > d.cost && <span class="bad"> (multiplié par les jetons des adversaires)</span>}. Votre trésorerie : {fmt(cur.cash)}{structNet(cur) > 0 ? `, plus ${fmt(structNet(cur))} à tirer de vos sociétés (après impôt)` : ''}.</p>
           <div class="row">
-            <button class="primary big" disabled={!mine || cur.cash < cost} onClick={() => act({ type: 'buy' })}>Réaliser mon rêve et gagner</button>
+            <button class="primary big" disabled={!mine || cur.cash + structNet(cur) < cost} onClick={() => act({ type: 'buy' })}>Réaliser mon rêve et gagner</button>
             <button disabled={!mine} onClick={() => act({ type: 'pass' })}>Pas encore</button>
           </div>
         </div>
@@ -197,7 +198,7 @@ export function ActionPanel({ s, me, act }: { s: GameState; me: string; act: Act
     case 'end':
       body = mine ? (
         <div class="col">
-          {cur.ring === 'large' && cur.cash < 0 && <p class="bad small"><b>À découvert de {fmt(-cur.cash)}.</b> Revendez des titres, des biens ou des entreprises (onglet Ma fiche) avant de finir : sinon, à la fin du tour, livret et titres partent d'abord, puis la vente forcée (immobilier à 80 %, entreprises à moitié prix), et si cela ne suffit pas, retour au Manège.</p>}
+          {cur.ring === 'large' && cur.cash < 0 && <p class="bad small"><b>À découvert de {fmt(-cur.cash)}.</b> Versez-vous de l'argent de vos sociétés ou revendez des titres, des biens ou des entreprises (onglet Holding) avant de finir : sinon, à la fin du tour, livret et titres partent d'abord, puis la trésorerie de vos sociétés, puis la vente forcée (immobilier à 80 %, entreprises à moitié prix), et si cela ne suffit pas, retour au Manège.</p>}
           <p class="muted small">Avant de finir, vous pouvez acheter ou vendre en bourse, placer sur le livret A, emprunter ou rembourser{cur.ring === 'large' ? ', revendre une partie de votre patrimoine' : ''} (onglets à droite).</p>
           <div><button class="primary big" onClick={() => act({ type: 'end_turn' })}>Fin du tour ➜</button></div>
         </div>

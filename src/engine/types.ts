@@ -51,6 +51,32 @@ export interface Business {
   ring: Ring;
 }
 
+/** Holding du Grand Large : elle détient les entreprises et verse au joueur un salaire et des dividendes. */
+export interface HoldingCo {
+  cash: number; // trésorerie de la holding
+  cca: number; // compte courant d'associé : argent apporté par le joueur, qu'il reprend sans impôt
+  salary: number; // part du bénéfice versée en salaire (en %)
+  dividends: number; // part versée en dividendes (en %) ; le reste est mis en réserve
+}
+
+/** SCI du Grand Large : elle détient l'immobilier du joueur. */
+export interface Sci {
+  cash: number;
+  cca: number;
+  regime: 'ir' | 'is';
+  payout: number; // part des loyers nets versée au joueur (en %)
+  forSale: number; // part maximale des parts ouverte aux autres joueurs (en %)
+  ext: number; // part détenue par des investisseurs extérieurs (parts revendues par d'autres joueurs)
+}
+
+/** Parts détenues (par la holding) dans la SCI d'un autre joueur. */
+export interface SciStake {
+  owner: string;
+  share: number; // 0,1 = 10 %
+  flow: number; // loyers nets mensuels correspondants
+  paid: number; // prix payé
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -89,6 +115,9 @@ export interface Player {
   largeLaps?: number; // Grand Large : tours complets du plateau (le projet de vie se débloque après le premier)
   largeEntries?: number; // nombre de sorties du Manège (le gros capital n'est levé qu'à la première)
   divorced?: boolean; // on ne divorce qu'une fois
+  holdingCo?: HoldingCo; // Grand Large : holding (entreprises)
+  sci?: Sci; // Grand Large : SCI (immobilier)
+  sciStakes?: SciStake[]; // Grand Large : parts dans les SCI d'autres joueurs
   largeSmall?: { uid: string; id: string; name: string; cost: number; cashflow: number; icon: string }[]; // petites affaires du Grand Large
   eliminated: boolean;
   monthsPlayed: number;
@@ -207,7 +236,12 @@ export type Action =
   | { type: 'trade'; symbol: string; qty: number } // qty > 0 achat, < 0 vente
   | { type: 'livret'; amount: number } // > 0 dépôt, < 0 retrait
   | { type: 'borrow'; amount: number }
-  | { type: 'large_sell'; what: 'property' | 'company' | 'business' | 'small'; id: string } // Grand Large : revendre un bien
+  | { type: 'large_sell'; what: 'property' | 'company' | 'business' | 'small' | 'stake'; id: string } // Grand Large : revendre un bien (stake : id = propriétaire de la SCI)
+  | { type: 'holding_mix'; salary: number; dividends: number } // rémunération tirée de la holding (en %)
+  | { type: 'struct_cash'; from: 'holding' | 'sci'; amount: number } // > 0 : se verser ; < 0 : apporter en compte courant
+  | { type: 'sci_config'; regime?: 'is'; payout?: number; forSale?: number }
+  | { type: 'sci_repay'; propertyId: string } // solder le crédit d'un bien de la SCI
+  | { type: 'sci_buy'; owner: string; share: number } // acheter des parts de la SCI d'un autre joueur
   | { type: 'repay'; debtId: string; amount: number }
   | { type: 'toggle_insurance' }
   | { type: 'toggle_gli'; propertyId: string }
