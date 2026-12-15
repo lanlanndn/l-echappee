@@ -432,6 +432,45 @@ button.pill.paused { cursor: pointer; }
   .rail { position: static; }
   .side { position: static; }
 }
+/* Carte 3D d'Angers */
+.angers-map { position: relative; width: 100%; overflow: hidden; background: #e9dfca; }
+.angers-map > img, .angers-map > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; }
+.angers-map g:hover path { filter: brightness(1.12); }
+.angers-pulse { transform-box: fill-box; transform-origin: center; animation: angersPulse 1.6s ease-out infinite; }
+@keyframes angersPulse { from { transform: scale(0.6); opacity: 0.95; } to { transform: scale(2.6); opacity: 0; } }
+.angers-card { position: relative; display: block; padding: 0; width: 100%; border-radius: 16px; overflow: hidden; text-align: left;
+  border: 1px solid #c9bb9c; background: #e9dfca; box-shadow: 0 2px 0 #c9bb9c, 0 14px 30px rgba(0, 0, 0, 0.28); cursor: zoom-in; }
+.angers-card:hover { transform: translateY(-1px); }
+.angers-card .angers-map { aspect-ratio: auto !important; height: 168px; }
+.angers-card .angers-map > img, .angers-card .angers-map > svg { width: 150%; height: 150%; left: -22%; top: -14%; }
+.angers-pill { position: absolute; left: 8px; top: 8px; padding: 4px 9px; border-radius: 999px; background: rgba(24, 37, 31, 0.9); color: #f1ece2;
+  font-family: var(--display); font-size: 0.8rem; font-weight: 800; letter-spacing: -0.01em; }
+.angers-foot { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 5px; padding: 7px 10px 8px;
+  background: rgba(24, 37, 31, 0.94); color: #f1ece2; font-size: 0.7rem; }
+.angers-foot b.grow { letter-spacing: 0.08em; color: #c3bbad; }
+.angers-foot span span { color: #c3bbad; }
+.angers-foot span b:not(.grow) { color: #f1ece2; }
+.map-share { display: flex; gap: 2px; height: 7px; border-radius: 4px; overflow: hidden; background: #2c3a34; }
+.map-share .free { background: #f1ece2; opacity: 0.85; }
+.chips-row { display: flex; align-items: center; gap: 8px; }
+.chips-row .chips { flex: 1; }
+.angers-thumb { position: relative; flex: none; width: 90px; height: 56px; padding: 0; border-radius: 12px; overflow: hidden;
+  border: 2px solid #fbf7ee; background: #e9dfca; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3); }
+.angers-thumb .angers-map { aspect-ratio: auto !important; height: 100%; }
+.angers-thumb .angers-map > img, .angers-thumb .angers-map > svg { width: 190%; height: 190%; left: -45%; top: -32%; }
+.angers-thumb > span { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 0 3px; background: rgba(24, 37, 31, 0.92); color: #f1ece2;
+  font-family: var(--display); font-size: 0.72rem; font-weight: 800; text-align: center; }
+.angers-big { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+.angers-row { display: grid; grid-template-columns: 20px minmax(0, 7em) 1fr 2em; align-items: center; gap: 4px 10px; }
+.angers-name { font-size: 0.9rem; }
+.angers-n { text-align: right; }
+.angers-bar { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.angers-bar > span { display: block; height: 100%; border-radius: 5px; }
+.angers-list { grid-column: 2 / -1; }
+.angers-panel { padding-bottom: 72px; }
+.avatar.free { background: #fff; border: 1px solid #cfc6b4; box-shadow: none; }
+@media (min-width: 901px) { .v-carte .drawer { width: min(760px, 100vw); } }
+
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; }
   h1 { font-size: 2.1rem; }

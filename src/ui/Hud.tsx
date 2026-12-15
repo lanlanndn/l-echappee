@@ -1,4 +1,5 @@
 import type { GameState, Player } from '../engine/types';
+import { AngersThumb } from './AngersMap';
 import { computeSheet, fmt } from '../engine/finance';
 import { DREAMS } from '../engine/data/board';
 import { professionById } from '../engine/data/professions';
@@ -6,7 +7,7 @@ import { playerById, turnLabel, largeProgress } from '../engine/game';
 import { pct } from './hooks';
 import { Glyph } from './icons';
 
-export type View = 'plateau' | 'fiche' | 'bourse' | 'holding' | 'joueurs' | 'journal' | 'chat';
+export type View = 'plateau' | 'fiche' | 'bourse' | 'holding' | 'joueurs' | 'journal' | 'chat' | 'carte';
 
 const initial = (name: string) => name.slice(0, 1).toUpperCase() + (name.match(/\d+$/)?.[0] ?? '');
 
@@ -139,6 +140,7 @@ export function MobileHud({ s, p, onOpen }: { s: GameState; p: Player | undefine
           <div><span>{p.ring === 'large' ? 'Objectif' : 'Liberté'}</span><b>{pct(Math.min(1, progress(s, p)))}</b></div>
         </button>
       )}
+      <div class="chips-row">
       <div class="chips">
         {s.order.map((id) => {
           const q = playerById(s, id)!;
@@ -148,6 +150,8 @@ export function MobileHud({ s, p, onOpen }: { s: GameState; p: Player | undefine
             </button>
           );
         })}
+      </div>
+      <AngersThumb s={s} onOpen={() => onOpen('carte')} />
       </div>
     </div>
   );

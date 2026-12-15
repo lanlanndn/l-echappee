@@ -1,5 +1,5 @@
 // Cartes originales de « L'Échappée ». Montants en euros, ordres de grandeur réalistes
-// (villes moyennes françaises, frais de notaire de 7,5 %, crédit sur 20 ans).
+// (biens situés à Angers, frais de notaire de 7,5 %, crédit sur 20 ans).
 
 import type { Regime } from '../types';
 
@@ -24,6 +24,7 @@ export interface DealCard {
   stock?: { symbol: string; mult?: number; ipo?: boolean };
   lesson?: string;
   copies?: number;
+  place?: string; // lieu sur la carte d'Angers (voir ui/angers)
 }
 
 const P = (id: string, size: 'small' | 'big', title: string, text: string, property: PropertySpec, lesson?: string, copies = 1): DealCard =>
@@ -35,28 +36,28 @@ const S = (id: string, title: string, text: string, stock: { symbol: string; mul
 
 export const DEALS: DealCard[] = [
   // --- Petites affaires : immobilier ---
-  P('s-studio-poitiers', 'small', 'Studio étudiant à Poitiers', 'Studio meublé de 19 m² près de la fac, loué toute l\'année.',
+  P('s-studio-poitiers', 'small', 'Studio étudiant rue Bressigny', 'Studio meublé de 19 m² à deux pas de la Catho, loué toute l\'année.',
     { kind: 'studio', price: 48000, rent: 490, charges: 70, regime: 'lmnp', dpe: 'D' },
     'En meublé (LMNP), l\'amortissement du bien efface l\'impôt sur les loyers pendant des années.', 2),
-  P('s-studio-stetienne', 'small', 'Studio à rafraîchir à Saint-Étienne', 'Vendeur pressé, peinture et sols à refaire. Rendement brut de 13 %.',
-    { kind: 'studio', price: 32000, rent: 410, charges: 60, regime: 'lmnp', dpe: 'E' }, 'Les petites villes offrent de meilleurs rendements, avec plus de risque de vacance.', 2),
-  P('s-t1-limoges', 'small', 'T1 passoire thermique à Limoges', 'Très bon prix… mais classé G au DPE.',
+  P('s-studio-stetienne', 'small', 'Studio à rafraîchir rue Saint-Aubin', 'Vendeur pressé, peinture et sols à refaire. Rendement brut de 13 %.',
+    { kind: 'studio', price: 32000, rent: 410, charges: 60, regime: 'lmnp', dpe: 'E' }, 'Un bien à rénover offre un meilleur rendement, avec des travaux et plus de risque de vacance.', 2),
+  P('s-t1-limoges', 'small', 'T1 passoire thermique rue Toussaint', 'Très bon prix… mais classé G au DPE.',
     { kind: 'studio', price: 28000, rent: 390, charges: 60, regime: 'nu', dpe: 'G' }, 'Depuis la loi Climat, un logement classé G ne peut plus être mis en location sans travaux.'),
-  P('s-parking-lyon', 'small', 'Place de parking à Lyon', 'Place en sous-sol, quartier sans stationnement.',
+  P('s-parking-lyon', 'small', 'Place de parking sous le Ralliement', 'Place en sous-sol, en plein cœur piéton.',
     { kind: 'parking', price: 16000, rent: 110, charges: 15, regime: 'nu', dpe: '—', years: 15 }, 'Peu de gestion, mais à crédit le flux est souvent négatif : il faut un gros apport.'),
-  P('s-box-bordeaux', 'small', 'Box fermé à Bordeaux', 'Box de 15 m², loué à un artisan pour son stock.',
+  P('s-box-bordeaux', 'small', 'Box fermé quai des Carmes', 'Box de 15 m², loué à un artisan pour son stock.',
     { kind: 'parking', price: 21000, rent: 160, charges: 20, regime: 'nu', dpe: '—', years: 15 }),
-  P('s-coloc-lille', 'small', 'Chambre en colocation à Lille', 'Une chambre dans une colocation existante, en copropriété.',
+  P('s-coloc-lille', 'small', 'Chambre en colocation rue Plantagenêt', 'Une chambre dans une colocation existante, en copropriété.',
     { kind: 'chambre', price: 39000, rent: 480, charges: 80, regime: 'lmnp', dpe: 'D' }, undefined, 2),
-  P('s-studio-mulhouse', 'small', 'Studio occupé à Mulhouse', 'Vendu avec son locataire en place depuis 6 ans, très fiable.',
+  P('s-studio-mulhouse', 'small', 'Studio occupé rue Saint-Julien', 'Vendu avec son locataire en place depuis 6 ans, très fiable.',
     { kind: 'studio', price: 41000, rent: 470, charges: 75, regime: 'nu', dpe: 'E' }),
-  P('s-garage-nantes', 'small', 'Garage et cave à Nantes', 'Lot de copropriété : garage et cave en sous-sol.',
+  P('s-garage-nantes', 'small', 'Garage et cave rue Marceau', 'Lot de copropriété : garage et cave en sous-sol.',
     { kind: 'parking', price: 14000, rent: 100, charges: 12, regime: 'nu', dpe: '—', years: 15 }),
-  P('s-studio-residence', 'small', 'Studio en résidence services', 'Bail commercial avec un gestionnaire : loyer garanti, mais rendement faible.',
+  P('s-studio-residence', 'small', 'Studio en résidence services, bd du Roi-René', 'Bail commercial avec un gestionnaire : loyer garanti, mais rendement faible.',
     { kind: 'studio', price: 58000, rent: 440, charges: 40, regime: 'lmnp', dpe: 'B' }, 'Rendement faible, mais pas de vacance ni de gestion.'),
   // --- Petites affaires : entreprises ---
-  BZ('s-pizza', 'small', 'Distributeur de pizzas', 'Un distributeur automatique sur un parking de supermarché.', 9000, 230),
-  BZ('s-laverie-parts', 'small', 'Parts dans une laverie', 'Un ami vend 20 % de sa laverie automatique.', 12000, 290),
+  BZ('s-pizza', 'small', 'Distributeur de pizzas rue Chevreul', 'Un distributeur automatique devant une supérette du centre-ville.', 9000, 230),
+  BZ('s-laverie-parts', 'small', 'Parts dans une laverie rue Saint-Martin', 'Un ami vend 20 % de sa laverie automatique.', 12000, 290),
   BZ('s-ecommerce', 'small', 'Site e-commerce de niche', 'Une boutique en ligne d\'accessoires de pêche, rentable mais fragile.', 4000, 140, 'Un petit revenu, à surveiller : ce type d\'activité peut décliner vite.'),
   BZ('s-blog', 'small', 'Blog de recettes monétisé', 'Rachat d\'un site de recettes avec 80 000 visites par mois.', 3000, 100),
   BZ('s-sono', 'small', 'Location de matériel de sono', 'Du matériel professionnel loué pour les mariages.', 6000, 200),
@@ -83,37 +84,49 @@ export const DEALS: DealCard[] = [
     stock: { symbol: 'SCPI' }, lesson: 'Immobilier sans gestion, accessible avec peu d\'argent. Mais les frais d\'entrée (10 %) se paient à la revente.', copies: 2 },
 
   // --- Grosses affaires : immobilier ---
-  P('b-immeuble-roubaix', 'big', 'Immeuble de 4 logements à Roubaix', 'Loué vide à des locataires en place. Toiture refaite.',
+  P('b-immeuble-roubaix', 'big', 'Immeuble de 4 logements rue Saint-Évroult', 'Loué vide à des locataires en place. Toiture refaite.',
     { kind: 'immeuble', price: 240000, rent: 2990, charges: 550, regime: 'nu', dpe: 'D' }, 'En location nue, l\'impôt sur les loyers peut manger la moitié du cash-flow.'),
-  P('b-t2-angers', 'big', 'T2 à Angers, centre-ville', 'Bel emplacement, bonne revente, faible rendement.',
+  P('b-t2-angers', 'big', 'T2 rue Saint-Laud', 'Centre-ville piéton : bel emplacement, bonne revente, faible rendement.',
     { kind: 't2', price: 95000, rent: 750, charges: 120, regime: 'lmnp', dpe: 'C' }, 'Un bien « patrimonial » : il s\'apprécie, mais rapporte peu chaque mois.', 2),
-  P('b-t3-clermont', 'big', 'T3 familial à Clermont-Ferrand', 'Proche du tram, loué à une famille.',
+  P('b-t3-clermont', 'big', 'T3 familial bd du Maréchal-Foch', 'Proche du tram, loué à une famille.',
     { kind: 't3', price: 120000, rent: 980, charges: 160, regime: 'nu', dpe: 'D' }),
-  P('b-maison-stquentin', 'big', 'Maison divisée en 2 logements à Saint-Quentin', 'Deux logements meublés indépendants.',
+  P('b-maison-stquentin', 'big', 'Maison divisée en 2 logements dans la Doutre', 'Deux logements meublés indépendants.',
     { kind: 'maison2', price: 135000, rent: 1550, charges: 250, regime: 'lmnp', dpe: 'E' }, undefined, 2),
-  P('b-immeuble-stetienne', 'big', 'Immeuble de 6 lots à Saint-Étienne', 'Entièrement meublé, quartier étudiant. Rendement brut de 14 %.',
+  P('b-immeuble-stetienne', 'big', 'Immeuble de 6 lots rue Hanneloup', 'Entièrement meublé, quartier de la Catho. Rendement brut de 14 %.',
     { kind: 'immeuble', price: 310000, rent: 4260, charges: 800, regime: 'lmnp', dpe: 'D' }, 'L\'effet de levier : avec 54 000 € d\'apport, vous contrôlez un bien de 310 000 €.'),
-  P('b-immeuble-mulhouse', 'big', 'Immeuble de 8 lots à Mulhouse', 'Gros rendement, mais classé F : à surveiller.',
+  P('b-immeuble-mulhouse', 'big', 'Immeuble de 8 lots rue Montauban', 'Gros rendement, mais classé F : à surveiller.',
     { kind: 'immeuble', price: 380000, rent: 5290, charges: 1000, regime: 'lmnp', dpe: 'F' }),
-  P('b-murs-boulangerie', 'big', 'Murs d\'une boulangerie', 'Bail commercial de 9 ans, le locataire paie la taxe foncière.',
+  P('b-murs-boulangerie', 'big', 'Murs d\'une boulangerie place Sainte-Croix', 'Bail commercial de 9 ans, le locataire paie la taxe foncière.',
     { kind: 'commerce', price: 180000, rent: 1670, charges: 150, regime: 'pro', dpe: '—' }, 'Bail commercial : peu de charges et un locataire qui reste longtemps.'),
-  P('b-coloc-lille', 'big', 'Colocation de 5 chambres à Lille', 'Maison entière transformée en colocation haut de gamme.',
+  P('b-coloc-lille', 'big', 'Colocation de 5 chambres rue du Mail', 'Maison entière transformée en colocation haut de gamme.',
     { kind: 'immeuble', price: 260000, rent: 3160, charges: 450, regime: 'lmnp', dpe: 'C' }),
-  P('b-immeuble-havre', 'big', 'Immeuble mixte au Havre', '6 appartements et un commerce en rez-de-chaussée.',
+  P('b-immeuble-havre', 'big', 'Immeuble mixte rue Baudrière', '6 appartements et un commerce en rez-de-chaussée.',
     { kind: 'immeuble', price: 450000, rent: 5750, charges: 1100, regime: 'lmnp', dpe: 'D' }),
-  P('b-gites', 'big', 'Trois gîtes ruraux dans le Périgord', 'Location saisonnière, forte demande l\'été.',
+  P('b-gites', 'big', 'Trois gîtes au bord de la Loire', 'À vingt minutes d\'Angers. Location saisonnière, forte demande l\'été.',
     { kind: 'gite', price: 220000, rent: 2420, charges: 600, regime: 'lmnp', dpe: 'D' }),
-  P('b-parking-silo', 'big', 'Parking de 40 places', 'Parking aérien en centre-ville, abonnements mensuels.',
+  P('b-parking-silo', 'big', 'Parking de 40 places rue de la Roë', 'Parking aérien en centre-ville, abonnements mensuels.',
     { kind: 'parking', price: 400000, rent: 4370, charges: 500, regime: 'nu', dpe: '—', years: 15 }, 'Sur 15 ans, les mensualités sont lourdes : vérifiez le flux avant de signer.'),
   // --- Grosses affaires : entreprises ---
-  BZ('b-boulangerie', 'big', 'Rachat d\'une boulangerie-café', 'Apport personnel. Le prêt professionnel est déjà déduit du flux.', 45000, 1430, undefined, 2),
-  BZ('b-laverie', 'big', 'Franchise de laverie automatique', 'Activité sans salarié, quelques heures par semaine.', 30000, 840),
-  BZ('b-camping', 'big', 'Parts d\'un camping 3 étoiles', 'Associé minoritaire d\'un camping en Vendée.', 60000, 1820),
-  BZ('b-agence', 'big', 'Agence immobilière de quartier', 'Le fondateur part à la retraite, l\'équipe reste.', 25000, 720),
-  BZ('b-lavage', 'big', 'Station de lavage auto', 'Trois pistes haute pression, cartes de fidélité.', 38000, 1040),
-  BZ('b-foodtruck', 'big', 'Food-truck de burgers', 'Emplacements réservés sur trois marchés.', 18000, 550, 'Rendement élevé, mais l\'activité dépend de la météo et de la santé du gérant.'),
-  BZ('b-garage', 'big', 'Garage automobile', 'Mécanique générale, deux salariés expérimentés.', 50000, 1620),
+  BZ('b-boulangerie', 'big', 'Boulangerie-café rue Lenepveu', 'Apport personnel. Le prêt professionnel est déjà déduit du flux.', 45000, 1430, undefined, 2),
+  BZ('b-laverie', 'big', 'Laverie en franchise rue d\'Alsace', 'Activité sans salarié, quelques heures par semaine.', 30000, 840),
+  BZ('b-camping', 'big', 'Parts d\'un camping 3 étoiles', 'Associé minoritaire d\'un camping au bord du lac de Maine, à Angers.', 60000, 1820),
+  BZ('b-agence', 'big', 'Agence immobilière place du Pilori', 'Le fondateur part à la retraite, l\'équipe reste.', 25000, 720),
+  BZ('b-lavage', 'big', 'Station de lavage bd Bessonneau', 'Trois pistes haute pression, cartes de fidélité.', 38000, 1040),
+  BZ('b-foodtruck', 'big', 'Food-truck de burgers', 'Emplacements réservés sur trois marchés angevins, dont la place Louis-Imbach.', 18000, 550, 'Rendement élevé, mais l\'activité dépend de la météo et de la santé du gérant.'),
+  BZ('b-garage', 'big', 'Garage automobile rue de Quatrebarbes', 'Mécanique générale, deux salariés expérimentés.', 50000, 1620),
 ];
+
+/** Lieu de chaque bien sur la carte d'Angers (tools/angers/places.json). */
+const PLACE_OF: Record<string, string> = {
+  's-studio-poitiers': 'bressigny', 's-studio-stetienne': 'saint-aubin', 's-t1-limoges': 'toussaint', 's-parking-lyon': 'ralliement',
+  's-box-bordeaux': 'carmes', 's-coloc-lille': 'plantagenet', 's-studio-mulhouse': 'saint-julien', 's-garage-nantes': 'marceau',
+  's-studio-residence': 'roi-rene', 's-pizza': 'chevreul', 's-laverie-parts': 'saint-martin',
+  'b-immeuble-roubaix': 'saint-evroult', 'b-t2-angers': 'saint-laud', 'b-t3-clermont': 'foch', 'b-maison-stquentin': 'doutre',
+  'b-immeuble-stetienne': 'hanneloup', 'b-immeuble-mulhouse': 'montauban', 'b-murs-boulangerie': 'sainte-croix', 'b-coloc-lille': 'mail',
+  'b-immeuble-havre': 'baudriere', 'b-parking-silo': 'roe', 'b-boulangerie': 'lenepveu', 'b-laverie': 'alsace', 'b-agence': 'pilori',
+  'b-lavage': 'bessonneau', 'b-foodtruck': 'imbach', 'b-garage': 'quatrebarbes',
+};
+for (const d of DEALS) if (PLACE_OF[d.id]) d.place = PLACE_OF[d.id];
 
 export const dealById = (id: string) => DEALS.find((d) => d.id === id)!;
 
