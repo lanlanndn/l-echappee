@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Action, GameState, Player } from '../engine/types';
 import { computeSheet, fmt } from '../engine/finance';
 import { professionById } from '../engine/data/professions';
+import { JobLabel } from './Hud';
 import { DREAMS } from '../engine/data/board';
 import { playerById, ranking, turnLabel } from '../engine/game';
 import type { ChatMsg } from '../net/session';
@@ -28,7 +29,6 @@ export function Players({ s, me, act, onView }: { s: GameState; me: string; act:
       {s.order.map((id) => {
         const p = playerById(s, id)!;
         const sh = computeSheet(p, s);
-        const prof = professionById(p.professionId);
         return (
           <div class={`player-card ${id === cur ? 'current' : ''}`}>
             <div class="row">
@@ -37,7 +37,7 @@ export function Players({ s, me, act, onView }: { s: GameState; me: string; act:
               {p.isBot && <span class="pill">🤖 robot</span>}
               {!p.isBot && !p.connected && <span class="pill bad">déconnecté</span>}
               <span class="spacer" />
-              <span class="tiny">{prof?.emoji} {prof?.name}</span>
+              <JobLabel p={p} class="tiny" />
             </div>
             {p.eliminated ? <span class="bad small">En faillite</span> : p.ring === 'large' ? (
               <span class="small">🌊 Grand Large · rente {fmt(p.largeIncome)}/mois · trésorerie {fmt(p.cash)}</span>

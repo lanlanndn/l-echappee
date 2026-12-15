@@ -10,6 +10,18 @@ export type View = 'plateau' | 'fiche' | 'bourse' | 'joueurs' | 'journal' | 'cha
 
 const initial = (name: string) => name.slice(0, 1).toUpperCase() + (name.match(/\d+$/)?.[0] ?? '');
 
+/** Emoji du chômage : la boîte de conserve de la soupe populaire. */
+export const JOBLESS = '🥫';
+
+/** Métier du joueur, ou « Chômeur·se » bien visible pendant qu'il touche l'ARE. */
+export function JobLabel({ p, class: cls = '' }: { p: Player; class?: string }) {
+  const prof = professionById(p.professionId);
+  if (p.unemployedTurns > 0 && p.ring === 'manege') {
+    return <span class={`${cls} jobless ellipsis`} title={`${prof?.name} au chômage : ARE pendant encore ${p.unemployedTurns} mois`}>{JOBLESS} Chômeur·se</span>;
+  }
+  return <span class={`${cls} ellipsis`}>{prof?.emoji} {prof?.name}</span>;
+}
+
 /** Pourcentage d'avancement d'un joueur : liberté sur le Manège, objectif de rente sur le Grand Large. */
 export function progress(s: GameState, p: Player) {
   if (p.ring === 'large') return Math.max(0, (p.largeIncome - p.largeStartIncome) / s.settings.largeGoal);
@@ -85,7 +97,7 @@ export function PlayersRail({ s, me, onView }: { s: GameState; me: string; onVie
               <span class="avatar" style={{ background: p.color }}>{initial(p.name)}</span>
               <span class="spacer rail-id">
                 <span class="ellipsis">{p.name}{p.id === me ? ' (vous)' : ''}</span>
-                <span class="rail-job ellipsis">{professionById(p.professionId)?.emoji} {professionById(p.professionId)?.name}</span>
+                <JobLabel p={p} class="rail-job" />
               </span>
               <span class="tiny">{p.eliminated ? 'faillite' : p.ring === 'large' ? '🌊' : ''} {pct(Math.min(1, r))}</span>
             </span>
@@ -131,7 +143,7 @@ export function MobileHud({ s, p, onOpen }: { s: GameState; p: Player | undefine
           const q = playerById(s, id)!;
           return (
             <button class={`chip ${id === s.order[s.current] ? 'current' : ''}`} onClick={() => onOpen('joueurs')}>
-              <span class="avatar sm" style={{ background: q.color }}>{initial(q.name)}</span>{pct(Math.min(1, progress(s, q)))}
+              <span class="avatar sm" style={{ background: q.color }}>{initial(q.name)}</span>{q.unemployedTurns > 0 && q.ring === 'manege' && <span title="Au chômage">{JOBLESS}</span>}{pct(Math.min(1, progress(s, q)))}
             </button>
           );
         })}

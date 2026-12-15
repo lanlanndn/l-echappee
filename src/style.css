@@ -244,6 +244,7 @@ button.link { border: none; background: none; padding: 0; color: var(--accent); 
 .rail-player.current { border-color: var(--accent); background: var(--accent-soft); }
 .rail-id { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .rail-job { font-size: 0.78rem; font-weight: 500; color: var(--ink-2); }
+.jobless { color: var(--bad) !important; font-weight: 700 !important; }
 .rail .card, .side .card:not(.paper), .side .kpis > div { background: color-mix(in srgb, var(--surface) 72%, transparent); box-shadow: none; }
 .meter.thin > span { background: var(--accent); }
 
