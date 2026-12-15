@@ -1,4 +1,5 @@
 :root {
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6;
   /* Couleur du tapis, choisie par le joueur (voir ui/theme.tsx) */
   --table-h: 155;
   --table-s: 22%;
@@ -29,6 +30,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9;
     --bg: hsl(var(--table-h) var(--table-s) 12%);
     --surface: hsl(var(--table-h) 9% 17%);
     --surface-2: hsl(var(--table-h) 9% 21%);
@@ -51,6 +53,7 @@
   }
 }
 :root[data-theme='dark'] {
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9;
   --bg: hsl(var(--table-h) var(--table-s) 12%);
   --surface: hsl(var(--table-h) 9% 17%);
   --surface-2: hsl(var(--table-h) 9% 21%);
@@ -378,6 +381,49 @@ table.sheet tr.head td { font-weight: 700; color: var(--ink-2); font-size: 0.78r
 .die { width: 34px; height: 34px; border-radius: 8px; background: var(--surface); border: 2px solid var(--ink); display: grid; place-items: center; font-weight: 800; font-family: var(--display); font-size: 1.1rem; }
 .timer { font-variant-numeric: tabular-nums; font-weight: 700; }
 .timer.low { color: var(--bad); }
+
+/* Bourse : panneau élargi et courbes */
+.v-bourse .drawer { width: min(1120px, 100vw); }
+.stock-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.stock-card { gap: 6px; padding: 12px 14px; }
+.stock-head { flex-wrap: nowrap; }
+.stock-price { font-size: 1.25rem; font-weight: 700; }
+.stock-trade { margin-top: auto; padding-top: 4px; }
+.stock-card details summary { cursor: pointer; }
+.key-swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+.chart-card { gap: 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; font-size: 0.8rem; border-radius: 999px; background: var(--surface-2); }
+.legend-item.off { opacity: 0.45; }
+.legend-item.off .key-swatch { background: var(--line) !important; }
+.chart-wrap { position: relative; }
+.chart { width: 100%; height: auto; display: block; touch-action: pan-y; overflow: visible; }
+.chart .grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; }
+.chart .axis-base { stroke: var(--ink-3); stroke-width: 1; }
+.chart .axis-label { font-size: 11px; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+.chart .series { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .area { opacity: 0.1; }
+.chart .crosshair { stroke: var(--ink-3); stroke-width: 1; }
+.chart .hover-dot { stroke: var(--surface); stroke-width: 2; }
+.chart .avg-line { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 4 3; }
+.band-recession { fill: var(--bad); opacity: 0.08; }
+.band-surchauffe { fill: var(--warn, #e9c46a); opacity: 0.1; }
+.band-key { display: inline-block; width: 12px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-left: 4px; }
+.band-key.band-recession { background: var(--bad); opacity: 0.25; }
+.band-key.band-surchauffe { background: var(--warn, #e9c46a); opacity: 0.3; }
+.chart-tip { position: absolute; top: 6px; z-index: 2; pointer-events: none; min-width: 150px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; box-shadow: var(--shadow); font-size: 0.8rem; display: flex; flex-direction: column; gap: 2px; }
+.tip-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tip-row .num { min-width: 52px; text-align: right; }
+
+/* Gestion de la partie par l'hôte */
+.admin { max-width: 560px; gap: 14px; }
+.admin-block { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px dashed var(--line); }
+.admin-block > div:first-child { flex: 1 1 240px; }
+.admin-block p { margin: 2px 0 0; }
+.admin-player { display: flex; align-items: center; gap: 8px; }
+.pill.paused { background: var(--accent-soft); border-color: transparent; color: var(--ink); font-weight: 700; cursor: default; }
+button.pill.paused { cursor: pointer; }
+.paused-panel { padding: 4px 0; }
 
 .stock-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 10px 0; border-bottom: 1px dashed var(--line); }
 

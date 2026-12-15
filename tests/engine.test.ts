@@ -225,3 +225,44 @@ describe('audit des règles (12/2026)', () => {
     expect(s.log.some((l) => l.t.includes('Dernier tour'))).toBe(true);
   });
 });
+
+describe('gestion par l\'hôte', () => {
+  it('met en pause et bloque les actions des joueurs', () => {
+    let s = setup(2);
+    expect(applyAction(s, 'bot-1', { type: 'admin', op: 'pause' }).error).toBeTruthy();
+    s = applyAction(s, 'h', { type: 'admin', op: 'pause' }).state;
+    expect(s.paused).toBe(true);
+    const who = waitingFor(s)[0];
+    expect(applyAction(s, who, { type: 'roll', dice: 2 }).error).toMatch(/pause/);
+    expect(applyAction(s, 'h', { type: 'timeout' }).error).toMatch(/pause/);
+    s = applyAction(s, 'h', { type: 'admin', op: 'resume' }).state;
+    expect(s.paused).toBe(false);
+    expect(applyAction(s, who, { type: 'roll', dice: 2 }).error).toBeUndefined();
+  });
+
+  it('ajoute et retire des tours, sans finir avant le tour en cours', () => {
+    let s = setup(2);
+    const end = s.settings.maxMonths;
+    s = applyAction(s, 'h', { type: 'admin', op: 'turns', n: 4 }).state;
+    expect(s.settings.maxMonths).toBe(end + 4);
+    expect(applyAction(s, 'h', { type: 'admin', op: 'turns', n: -(end + 4) }).error).toBeTruthy();
+    s.endMonth = 10; // sprint final en cours
+    s = applyAction(s, 'h', { type: 'admin', op: 'turns', n: -2 }).state;
+    expect(s.endMonth).toBe(8);
+  });
+
+  it('confie un joueur à un robot, qui rend la main au retour', () => {
+    let s = setup(2);
+    s = applyAction(s, 'h', { type: 'admin', op: 'bot', playerId: 'h' }).state;
+    expect(playerById(s, 'h')!.isBot).toBe(true);
+    s = applyAction(s, 'invité', { type: 'join', name: 'Intrus', color: '' }).state;
+    expect(s.seats?.['invité']).not.toBe('h'); // la place confiée à un robot n'est pas libre
+    s = applyAction(s, 'h', { type: 'join', name: 'Hôte', color: '' }).state;
+    expect(playerById(s, 'h')!.isBot).toBe(false);
+  });
+
+  it('garde les cours à chaque tour', () => {
+    const s = setup(2);
+    expect(s.history[0].prices?.MONDE).toBe(100);
+  });
+});

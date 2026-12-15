@@ -86,6 +86,7 @@ export interface Player {
   largeIncome: number; // rente mensuelle sur le Grand Large
   eliminated: boolean;
   monthsPlayed: number;
+  hostBot?: boolean; // confié à un robot par l'hôte : le joueur reprend la main en revenant
   stats: { bestDeal: string; bestDealValue: number; worstHit: string; worstHitValue: number };
 }
 
@@ -133,6 +134,9 @@ export interface Offer {
 export interface Snapshot {
   m: number;
   data: Record<string, { netWorth: number; passive: number; expenses: number; cash: number }>;
+  prices?: Record<string, number>; // cours des titres à ce tour (absent dans les anciennes sauvegardes)
+  re?: number; // indice immobilier
+  ph?: EcoPhase; // phase économique
 }
 
 export interface Settings {
@@ -167,6 +171,7 @@ export interface GameState {
   deadline: number; // horodatage fixé par l'hôte (0 = aucun)
   endMonth?: number; // dernier tour de la partie, avancé quand un joueur sort du Manège (sprint final)
   stockLocks?: Record<string, string>; // titre → joueur seul autorisé à l'acheter jusqu'à son prochain tour
+  paused?: boolean; // partie mise en pause par l'hôte
   seq: number; // numéro de version de l'état
   toast: { id: number; title: string; text: string; who?: string } | null;
 }
@@ -195,4 +200,5 @@ export type Action =
   | { type: 'end_turn' }
   | { type: 'timeout' }
   | { type: 'end_game' }
+  | { type: 'admin'; op: 'pause' | 'resume' | 'turns' | 'timer' | 'skip' | 'bot'; n?: number; playerId?: string }
   | { type: 'set_connected'; playerId: string; connected: boolean };

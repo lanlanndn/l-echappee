@@ -11,6 +11,7 @@ import { Players, Journal, Chat, EndScreen, Rules, RealLife, DreamPicker } from 
 import { useNow, useSession, rate } from './hooks';
 import { Glyph, PHASE_GLYPH } from './icons';
 import { AppearancePicker } from './theme';
+import { AdminPanel } from './Admin';
 import { Summary, PlayersRail, JournalMini, MobileHud, BottomNav, Icon, type View } from './Hud';
 
 export function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
@@ -22,7 +23,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   const [viewing, setViewing] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [toast, setToast] = useState<GameState['toast']>(null);
-  const [modal, setModal] = useState<'rules' | 'life' | null>(null);
+  const [modal, setModal] = useState<'rules' | 'life' | 'admin' | null>(null);
   const [menu, setMenu] = useState(false);
   const [dockMin, setDockMin] = useState(false);
   const [endClosed, setEndClosed] = useState(false);
@@ -50,7 +51,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   }, [session.chat.length, view]);
 
   // Sur smartphone, le tiroir d'action s'ouvre quand c'est à moi d'agir et se réduit sinon.
-  const iWait = !!s && s.phase === 'playing' && waitingFor(s).includes(me);
+  const iWait = !!s && s.phase === 'playing' && !s.paused && waitingFor(s).includes(me);
   useEffect(() => { setDockMin(!iWait); }, [iWait, s?.pending.kind]);
 
   useEffect(() => {
@@ -68,7 +69,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   const key = session.inviteKey ?? inviteKeyFromUrl();
   const link = `${location.origin}${location.pathname}?salle=${session.code}${relay ? '&relais=' + relayToParam(relay) : ''}${key ? '#k=' + key : ''}`;
   const copy = () => navigator.clipboard?.writeText(link).then(() => { setErr(null); setMenu(false); setToast({ id: -1, title: 'Lien copié', text: link }); setTimeout(() => setToast(null), 2500); });
-  const endGame = () => { setMenu(false); if (confirm('Terminer la partie maintenant ? Le joueur le plus avancé gagne, et chacun voit le tableau des scores.')) { setEndClosed(false); act({ type: 'end_game' }); } };
+  const endGame = () => { setMenu(false); if (confirm('Terminer la partie maintenant ? Le joueur le plus avancé gagne, et chacun voit le tableau des scores.')) { setModal(null); setEndClosed(false); act({ type: 'end_game' }); } };
   const leave = () => { setMenu(false); if (session.state?.phase === 'ended' || confirm(session.isHost ? 'Quitter ? La partie sera sauvegardée sur cet appareil, mais les autres ne pourront plus jouer tant que vous ne revenez pas.' : 'Quitter la partie ?')) onLeave(); };
 
   if (!s) {
@@ -104,6 +105,9 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
         {inGame && <span class="turn"><b>{turnLabel(s.month)}</b> <span class={s.endMonth !== undefined || lastMonth(s) - s.month <= 2 ? 'bad' : 'muted'} title={s.endMonth !== undefined ? 'Sprint final : un joueur est sorti du Manège' : undefined}>· {s.month}/{lastMonth(s)}{s.endMonth !== undefined ? ' 🏁' : ''}</span></span>}
         {inGame && <span class="pill eco hide-mobile" title={eco.text}><Glyph name={PHASE_GLYPH[s.economy.phase]} size={16} /> {eco.label} · crédit {rate(s.economy.mortgageRate)}{s.economy.hint ? ' · indicateurs' : ''}</span>}
         <Timer s={s} />
+        {inGame && s.paused && s.phase === 'playing' && (session.isHost
+          ? <button class="pill paused" onClick={() => setModal('admin')} title="Gérer la partie">⏸️ En pause</button>
+          : <span class="pill paused">⏸️ En pause</span>)}
         <span class="spacer" />
         {!online && <span class="pill bad" title={session.statusText}>🟠 <span class="hide-sm">{session.statusText}</span></span>}
         {online && session.via === 'relais' && <span class="pill" title="La liaison directe n'a pas abouti : les messages passent, chiffrés, par un serveur relais public. Un peu plus lent, mais ça marche.">🔁 <span class="hide-sm">Par le relais</span></span>}
@@ -124,6 +128,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
                 <div class="menu-info">{online ? '🟢' : '🟠'} {session.isHost ? 'Vous êtes l\'hôte : gardez cet onglet ouvert' : session.statusText}{session.isHost && session.relayedGuests ? ` · ${session.relayedGuests} joueur${session.relayedGuests > 1 ? 's' : ''} par le relais` : ''}</div>
                 <AppearancePicker />
                 {s.phase === 'ended' && endClosed && <button role="menuitem" onClick={() => { setMenu(false); setEndClosed(false); }}>Tableau des scores</button>}
+                {session.isHost && s.phase === 'playing' && <button role="menuitem" onClick={() => { setMenu(false); setModal('admin'); }}>Gérer la partie{s.paused ? ' (en pause)' : ''}</button>}
                 {session.isHost && s.phase === 'playing' && <button role="menuitem" class="danger" onClick={endGame}>Terminer la partie</button>}
                 <button role="menuitem" class="danger" onClick={leave}>{s.phase === 'ended' ? 'Retour à l\'accueil' : 'Quitter la partie'}</button>
               </div>
@@ -149,7 +154,13 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
               {s.phase === 'playing' && (
                 <div class={`dock paper ${dockMin ? 'min' : ''}`}>
                   <button class="dock-handle only-mobile" onClick={() => setDockMin(!dockMin)} aria-label={dockMin ? 'Agrandir le panneau d\'action' : 'Réduire le panneau d\'action'}><span /></button>
-                  <ActionPanel s={s} me={me} act={act} />
+                  {s.paused ? (
+                    <div class="col paused-panel">
+                      <b>⏸️ Partie en pause</b>
+                      <p class="small muted">{session.isHost ? 'Personne ne peut jouer tant que vous ne relancez pas la partie.' : `${playerById(s, s.hostId)?.name ?? 'L\'hôte'} a mis la partie en pause. Le chat reste ouvert.`}</p>
+                      {session.isHost && <div class="row"><button class="primary" onClick={() => act({ type: 'admin', op: 'resume' })}>Reprendre la partie</button><button onClick={() => setModal('admin')}>Gérer la partie</button></div>}
+                    </div>
+                  ) : <ActionPanel s={s} me={me} act={act} />}
                 </div>
               )}
               <MobileHud s={s} p={meP} onOpen={setView} />
@@ -191,6 +202,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
       {err && <div class="errbar" role="alert">{err}</div>}
       {modal === 'rules' && <Rules onClose={() => setModal(null)} />}
       {modal === 'life' && <RealLife onClose={() => setModal(null)} />}
+      {modal === 'admin' && session.isHost && s.phase === 'playing' && <AdminPanel s={s} act={act} onEnd={endGame} onClose={() => setModal(null)} />}
       {s.phase === 'ended' && !endClosed && <EndScreen s={s} onClose={() => setEndClosed(true)} />}
     </div>
   );

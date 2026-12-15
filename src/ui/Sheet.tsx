@@ -6,6 +6,7 @@ import { DREAMS } from '../engine/data/board';
 import { INSTRUMENTS } from '../engine/data/instruments';
 import { dreamCost, quoteHoldingSale, FEE, playerById } from '../engine/game';
 import { pct } from './hooks';
+import { MarketOverview, StockChart, SERIES, priceSeries } from './StockCharts';
 
 type Act = (a: Action) => Promise<void>;
 
@@ -129,39 +130,49 @@ export function Sheet({ s, p, editable, act }: { s: GameState; p: Player; editab
 
 export function Market({ s, p, act }: { s: GameState; p: Player | undefined; act: Act }) {
   const [qty, setQty] = useState<Record<string, number>>({});
+  const start = priceSeries(s)[0].prices;
   return (
-    <div class="col">
+    <div class="col market">
       <p class="small muted">Les cours bougent chaque mois selon la conjoncture. Vous pouvez acheter et vendre à tout moment, sauf un titre qu'un autre joueur vient de piocher sur une carte Opportunité : lui seul peut l'acheter jusqu'à son prochain tour. Frais : 0,5 %. Impôt sur les plus-values : 30 % (17,2 % dans le PEA).</p>
-      {INSTRUMENTS.map((inst) => {
-        const price = s.economy.prices[inst.symbol];
-        const h = p?.holdings.find((x) => x.symbol === inst.symbol);
-        const q = qty[inst.symbol] ?? (inst.kind === 'scpi' ? 10 : 10);
-        const sale = h ? quoteHoldingSale(s, p!, inst.symbol, Math.min(q, h.qty)) : null;
-        const div = s.economy.dividends[inst.symbol];
-        const lock = s.stockLocks?.[inst.symbol];
-        const locked = !!lock && lock !== p?.id;
-        return (
-          <div class="stock-row">
-            <div>
-              <b>{inst.name}</b> <span class="tiny">{inst.pea ? 'PEA' : inst.kind === 'scpi' ? 'SCPI' : 'Compte-titres'}</span>
-              <div class="small"><span class="num">{price.toLocaleString('fr-FR')} €</span>{div > 0 && <span class="muted"> · revenu {(div * 12 / price * 100).toFixed(1).replace('.', ',')} %/an</span>} <span class="tiny">({inst.range.join('–')} € d'habitude)</span></div>
+      <MarketOverview s={s} />
+      <div class="stock-grid">
+        {INSTRUMENTS.map((inst) => {
+          const price = s.economy.prices[inst.symbol];
+          const h = p?.holdings.find((x) => x.symbol === inst.symbol);
+          const q = qty[inst.symbol] ?? 10;
+          const sale = h ? quoteHoldingSale(s, p!, inst.symbol, Math.min(q, h.qty)) : null;
+          const div = s.economy.dividends[inst.symbol];
+          const lock = s.stockLocks?.[inst.symbol];
+          const locked = !!lock && lock !== p?.id;
+          const perf = price / start[inst.symbol] - 1;
+          return (
+            <div class="card stock-card">
+              <div class="row stock-head">
+                <span class="key-swatch" style={{ background: SERIES[inst.symbol] }} />
+                <b class="spacer">{inst.name}</b>
+                <span class="tiny">{inst.pea ? 'PEA' : inst.kind === 'scpi' ? 'SCPI' : 'Compte-titres'}</span>
+              </div>
+              <div class="row">
+                <span class="num stock-price">{price.toLocaleString('fr-FR')} €</span>
+                <span class={`small num ${perf >= 0 ? 'good' : 'bad'}`}>{perf >= 0 ? '+' : '−'}{Math.abs(Math.round(perf * 100))} % depuis le début</span>
+              </div>
+              <StockChart s={s} symbol={inst.symbol} avgPrice={h?.avgPrice} />
+              <div class="tiny">{div > 0 ? `Revenu ${(div * 12 / price * 100).toFixed(1).replace('.', ',')} %/an · ` : ''}{inst.range.join('–')} € d'habitude</div>
               {h && <div class="small">Vous : {h.qty} titres, prix moyen {h.avgPrice.toFixed(2).replace('.', ',')} € <span class={price >= h.avgPrice ? 'good' : 'bad'}>({price >= h.avgPrice ? '+' : ''}{((price / h.avgPrice - 1) * 100).toFixed(0)} %)</span></div>}
-              <div class="tiny">{inst.help}</div>
-            </div>
-            {p && !p.eliminated && (
-              <div class="col" style={{ alignItems: 'flex-end' }}>
-                <input class="w-num" type="number" min={1} value={q} onInput={(e) => setQty({ ...qty, [inst.symbol]: Math.max(1, Math.floor(+(e.target as HTMLInputElement).value)) })} />
-                <div class="row">
+              <details class="tiny"><summary>En savoir plus</summary>{inst.help}</details>
+              {p && !p.eliminated && (
+                <div class="row stock-trade">
+                  <input class="w-num" type="number" min={1} value={q} aria-label={`Quantité de ${inst.name}`} onInput={(e) => setQty({ ...qty, [inst.symbol]: Math.max(1, Math.floor(+(e.target as HTMLInputElement).value)) })} />
                   <button class="sm" disabled={locked || p.cash < q * price * (1 + FEE)} title={locked ? `Réservé à ${playerById(s, lock!)?.name} jusqu'à son prochain tour` : undefined} onClick={() => act({ type: 'trade', symbol: inst.symbol, qty: q })}>Acheter</button>
                   <button class="sm" disabled={!h} onClick={() => act({ type: 'trade', symbol: inst.symbol, qty: -Math.min(q, h!.qty) })}>Vendre</button>
+                  {sale && <span class="tiny">Vente : {fmt(sale.net)} net</span>}
+                  {locked && <span class="tiny">🔒 Achat réservé à {playerById(s, lock!)?.name}</span>}
                 </div>
-                {locked && <span class="tiny">🔒 Achat réservé à {playerById(s, lock!)?.name}</span>}
-                {sale && <span class="tiny">Vente : {fmt(sale.net)} net</span>}
-              </div>
-            )}
-          </div>
-        );
-      })}
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
