@@ -34,7 +34,8 @@ export class MqttClient {
 
   readonly url: string;
   private keepalive: number;
-  constructor(url: string, keepalive = 30) { this.url = url; this.keepalive = keepalive; }
+  private auth?: { user: string; pass: string };
+  constructor(url: string, keepalive = 30, auth?: { user: string; pass: string }) { this.url = url; this.keepalive = keepalive; this.auth = auth; }
 
   /** Résout quand le broker a accepté la connexion ; rejette après `timeoutMs`. */
   connect(timeoutMs = 8000): Promise<void> {
@@ -48,7 +49,11 @@ export class MqttClient {
       ws.binaryType = 'arraybuffer';
       ws.onopen = () => {
         const clientId = 'ech-' + Math.random().toString(36).slice(2, 12);
-        ws.send(packet(0x10, str('MQTT'), new Uint8Array([4, 0x02, this.keepalive >> 8, this.keepalive & 0xff]), str(clientId)));
+        // Drapeaux : session propre (0x02), plus nom d'utilisateur (0x80) et mot de passe (0x40) si le broker en demande.
+        const a = this.auth;
+        const flags = 0x02 | (a ? 0xc0 : 0);
+        const head = new Uint8Array([4, flags, this.keepalive >> 8, this.keepalive & 0xff]);
+        ws.send(a ? packet(0x10, str('MQTT'), head, str(clientId), str(a.user), str(a.pass)) : packet(0x10, str('MQTT'), head, str(clientId)));
       };
       ws.onerror = () => fail('erreur WebSocket');
       ws.onclose = () => {
