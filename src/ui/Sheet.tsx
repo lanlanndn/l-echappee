@@ -24,7 +24,7 @@ export function Sheet({ s, p, editable, act }: { s: GameState; p: Player; editab
         <span class="dot" style={{ background: p.color }} />
         <h2>{p.name}</h2>
         <span class="pill">{prof?.emoji} {prof?.name}</span>
-        {p.unemployedTurns > 0 && <span class="pill bad">Au chômage</span>}
+        {p.unemployedTurns > 0 && p.ring === 'manege' && <span class="pill bad">🥫 Chômeur·se · ARE encore {p.unemployedTurns} mois</span>}
         {p.children > 0 && <span class="pill">👶 × {p.children}</span>}
       </div>
       {dream && <p class="small muted">Projet de vie : {dream.icon} {dream.name} ({fmt(p.ring === 'large' ? dreamCost(s, p) : dream.cost)})</p>}

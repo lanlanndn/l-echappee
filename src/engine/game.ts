@@ -638,8 +638,8 @@ function resolveManege(s: GameState, p: Player) {
     case 'chomage': {
       const months = s.economy.phase === 'recession' ? 9 : 6;
       p.unemployedTurns = p.unemployedTurns + months;
-      log(s, `📉 ${p.name} perd son emploi : ARE (≈ 72 % du net) pendant ${months} mois.`, p.id, 'bad');
-      toast(s, 'Chômage', `${p.name} touche l'ARE pendant ${months} mois${s.economy.phase === 'recession' ? ' (récession : la recherche est plus longue)' : ''}.`, p.id);
+      log(s, `🥫 ${p.name} perd son emploi : ARE (≈ 72 % du net) pendant ${months} mois.`, p.id, 'bad');
+      toast(s, '🥫 Au chômage', `${p.name} touche l'ARE pendant ${months} mois${s.economy.phase === 'recession' ? ' (récession : la recherche est plus longue)' : ''}.`, p.id);
       return;
     }
     case 'don':
