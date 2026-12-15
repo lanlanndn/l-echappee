@@ -12,6 +12,7 @@ import { useNow, useSession, rate } from './hooks';
 import { Glyph, PHASE_GLYPH } from './icons';
 import { AppearancePicker } from './theme';
 import { AdminPanel } from './Admin';
+import { Tutorial, tutorialSeen } from './Tutorial';
 import { Summary, PlayersRail, JournalMini, MobileHud, BottomNav, Icon, type View } from './Hud';
 
 export function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
@@ -23,7 +24,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   const [viewing, setViewing] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [toast, setToast] = useState<GameState['toast']>(null);
-  const [modal, setModal] = useState<'rules' | 'life' | 'admin' | null>(null);
+  const [modal, setModal] = useState<'rules' | 'life' | 'admin' | 'tuto' | null>(null);
   const [menu, setMenu] = useState(false);
   const [dockMin, setDockMin] = useState(false);
   const [endClosed, setEndClosed] = useState(false);
@@ -44,6 +45,11 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
     const t = setTimeout(() => setToast(null), 5500);
     return () => clearTimeout(t);
   }, [s?.toast?.id]);
+
+  // Tutoriel proposé au début de chaque partie (une fois par partie et par appareil), passable à tout moment.
+  useEffect(() => {
+    if (s?.phase === 'playing' && !tutorialSeen(session.code)) setModal((m) => m ?? 'tuto');
+  }, [s?.phase, session.code]);
 
   useEffect(() => {
     if (view === 'chat') { setSeenChat(session.chat.length); setUnread(0); }
@@ -123,6 +129,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
                 {inGame && <div class="menu-info only-mobile"><b>{eco.label}</b> · crédit immo {rate(s.economy.mortgageRate)}</div>}
                 <button role="menuitem" onClick={copy}>Copier le lien d'invitation ({session.code})</button>
                 {inGame && <button role="menuitem" onClick={() => setView('journal')}>Journal de la partie</button>}
+                {inGame && <button role="menuitem" onClick={() => { setMenu(false); setModal('tuto'); }}>Tutoriel</button>}
                 <button role="menuitem" onClick={() => { setMenu(false); setModal('rules'); }}>Règles du jeu</button>
                 <button role="menuitem" onClick={() => { setMenu(false); setModal('life'); }}>Simulateur « Ma vraie vie »</button>
                 <div class="menu-info">{online ? '🟢' : '🟠'} {session.isHost ? 'Vous êtes l\'hôte : gardez cet onglet ouvert' : session.statusText}{session.isHost && session.relayedGuests ? ` · ${session.relayedGuests} joueur${session.relayedGuests > 1 ? 's' : ''} par le relais` : ''}</div>
@@ -201,6 +208,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
       {toast && <div class="toast"><b>{toast.title}</b>{toast.text}</div>}
       {err && <div class="errbar" role="alert">{err}</div>}
       {modal === 'rules' && <Rules onClose={() => setModal(null)} />}
+      {modal === 'tuto' && <Tutorial code={session.code} onClose={() => setModal(null)} onRules={() => setModal('rules')} />}
       {modal === 'life' && <RealLife onClose={() => setModal(null)} />}
       {modal === 'admin' && session.isHost && s.phase === 'playing' && <AdminPanel s={s} act={act} onEnd={endGame} onClose={() => setModal(null)} />}
       {s.phase === 'ended' && !endClosed && <EndScreen s={s} onClose={() => setEndClosed(true)} />}
