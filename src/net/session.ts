@@ -173,13 +173,23 @@ function peerLink(c: DataConnection): Link {
   const l: Link = {
     via: 'direct',
     get open() { return c.open; },
-    send: (m) => { if (c.open) c.send(m); },
+    // Le message voyage en texte JSON : la sérialisation « binary » le découpe s'il est gros, et on garde la
+    // sémantique JSON (binarypack, lui, transformerait les champs undefined en null).
+    // Un invité resté sur l'ancienne version se relie en « json » : on lui envoie alors l'objet tel quel.
+    send: (m) => { if (c.open) c.send(c.serialization === 'json' ? m : JSON.stringify(m)); },
     close: () => c.close(),
     onData: () => {},
     onClose: () => {},
   };
-  c.on('data', (m) => l.onData(m));
+  c.on('data', (m) => {
+    let msg: unknown = m;
+    if (typeof m === 'string') { try { msg = JSON.parse(m); } catch { return; } }
+    l.onData(msg);
+  });
   c.on('close', () => l.onClose());
+  // Un message refusé par PeerJS (trop gros, canal en erreur) ne doit pas figer la partie en silence :
+  // on ferme la liaison, l'invité se reconnecte ou bascule sur le relais.
+  c.on('error', (e) => { console.warn('Liaison directe en erreur :', e); c.close(); });
   return l;
 }
 
@@ -474,7 +484,9 @@ export class GuestSession extends Base {
     if (this.closed || !this.peer || this.peer.destroyed || this.peer.disconnected) return;
     if (this.linked) return; // déjà relié (par le relais) : inutile d'insister
     this.conn?.close();
-    const c = this.peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' });
+    // Sérialisation « binary » : PeerJS découpe lui-même les gros messages. En « json », il refuse sans bruit
+    // tout message de 16 300 octets ou plus, or l'état de la partie dépasse ce seuil dès le mois 7 environ.
+    const c = this.peer.connect(PREFIX + this.code, { reliable: true, serialization: 'binary' });
     this.conn = c;
     const l = peerLink(c);
     const timeout = setTimeout(() => {
