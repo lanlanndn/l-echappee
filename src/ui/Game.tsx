@@ -14,6 +14,7 @@ import { Glyph, PHASE_GLYPH } from './icons';
 import { AppearancePicker } from './theme';
 import { AdminPanel } from './Admin';
 import { Tutorial, tutorialSeen } from './Tutorial';
+import { AngersCard, AngersPanel } from './AngersMap';
 import { Summary, PlayersRail, JournalMini, MobileHud, BottomNav, Icon, type View } from './Hud';
 
 export function Game({ session, onLeave }: { session: Session; onLeave: () => void }) {
@@ -102,7 +103,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   const offers = s.offers.filter((o) => o.to === me).length;
   const titles: Record<View, string> = {
     plateau: 'Plateau', fiche: viewing && viewing !== me ? `Fiche de ${viewP?.name}` : 'Ma fiche',
-    bourse: 'Bourse', holding: 'Holding et SCI', joueurs: 'Joueurs', journal: 'Journal', chat: 'Chat',
+    bourse: 'Bourse', holding: 'Holding et SCI', joueurs: 'Joueurs', journal: 'Journal', chat: 'Chat', carte: 'Qui possède Angers ?',
   };
 
   return (
@@ -154,6 +155,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
               <PlayersRail s={s} me={me} onView={viewPlayer} />
               <JournalMini s={s} onAll={() => setView('journal')} />
               <button class="chat-btn" onClick={() => setView('chat')}><Icon name="chat" size={18} /> Chat{unread > 0 && <span class="badge">{unread}</span>}</button>
+              <AngersCard s={s} onOpen={() => setView('carte')} />
             </aside>
 
             <main class="stage">
@@ -196,6 +198,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
                   {view === 'holding' && <HoldingPanel s={s} p={meP} act={act} />}
                   {view === 'joueurs' && <Players s={s} me={me} act={act} onView={viewPlayer} />}
                   {view === 'journal' && <Journal s={s} />}
+                  {view === 'carte' && <AngersPanel s={s} />}
                   {view === 'chat' && <Chat msgs={session.chat} me={me} send={(t) => session.sendChat(t)} />}
                 </div>
               </section>

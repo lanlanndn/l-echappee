@@ -22,7 +22,7 @@ export const MANEGE_INFO: Record<ManegeCell, { label: string; icon: string; colo
   formation: { label: 'Formation', icon: '🎓', color: '#6F5B8C', help: 'Investissez en vous-même : +7 % de salaire, le CPF paie une partie.' },
 };
 
-export interface LargeBusiness { kind: 'business'; name: string; cost: number; cashflow: number; dice?: number[]; cashWin?: number; icon: string }
+export interface LargeBusiness { kind: 'business'; name: string; cost: number; cashflow: number; dice?: number[]; cashWin?: number; icon: string; place?: string }
 export interface LargeDreamCell { kind: 'dream'; dreamId: string }
 export interface LargeEvent { kind: 'don' | 'controle' | 'proces' | 'divorce' | 'krach' }
 export type LargeCell = LargeBusiness | LargeDreamCell | LargeEvent;
@@ -47,33 +47,33 @@ const D = (dreamId: string): LargeDreamCell => ({ kind: 'dream', dreamId });
 export const LARGE: LargeCell[] = [
   B('Chaîne de boulangeries bio', 100000, 5000, '🥐'), D('voilier'),
   B('Parc photovoltaïque', 250000, 11000, '☀️'), { kind: 'don' },
-  B('Résidence étudiante', 175000, 8500, '🏢'), D('cirque'),
+  B('Résidence étudiante rue Delaage', 175000, 8500, '🏢', { place: 'delaage' }), D('cirque'),
   B('Réseau de laveries', 75000, 3500, '🧺'), { kind: 'controle' },
   B('Brevet médical (dé : 5 ou 6)', 50000, 6000, '🧬', { dice: [5, 6] }), D('chateau'),
-  B('Studio d\'animation', 120000, 6000, '🎞️'), B('Hôtel de charme', 300000, 13000, '🏨'),
+  B('Studio d\'animation rue de l\'Aubrière', 120000, 6000, '🎞️', { place: 'aubriere' }), B('Hôtel de charme face au château', 300000, 13000, '🏨', { place: 'kennedy' }),
   { kind: 'proces' }, D('ong'),
   B('Franchise de salles de sport', 150000, 7000, '🏋️'), B('Film indépendant (dé : 6)', 40000, 5000, '🎬', { dice: [6] }),
   D('vignoble'), { kind: 'krach' },
-  B('Domaine viticole en fermage', 200000, 8000, '🍷'), B('Clinique vétérinaire', 125000, 6500, '🐕'),
+  B('Domaine viticole en fermage', 200000, 8000, '🍷'), B('Clinique vétérinaire rue Grandet', 125000, 6500, '🐕', { place: 'grandet' }),
   D('refuge'), { kind: 'divorce' },
-  B('Start-up d\'IA (dé : 5 ou 6, revente)', 75000, 0, '🤖', { dice: [5, 6], cashWin: 500000 }), B('Centre commercial de quartier', 400000, 18000, '🛍️'),
+  B('Start-up d\'IA (dé : 5 ou 6, revente)', 75000, 0, '🤖', { dice: [5, 6], cashWin: 500000 }), B('Galerie commerciale des Halles', 400000, 18000, '🛍️', { place: 'halles' }),
   D('jeu'), B('Marina', 220000, 9500, '⚓'),
   B('Usine de recyclage', 350000, 15000, '♻️'), D('chalet'),
 ];
 
 /** Petites affaires du Grand Large : piochées à chaque case entreprise, comme alternative plus abordable. */
-export interface SmallAffair { id: string; name: string; cost: number; cashflow: number; icon: string }
+export interface SmallAffair { id: string; name: string; cost: number; cashflow: number; icon: string; place?: string }
 
 export const LARGE_SMALL: SmallAffair[] = [
-  { id: 'foodtruck', name: 'Food-truck en centre-ville', cost: 20000, cashflow: 900, icon: '🚚' },
+  { id: 'foodtruck', name: 'Food-truck place de la République', cost: 20000, cashflow: 900, icon: '🚚', place: 'republique' },
   { id: 'distrib', name: 'Distributeurs automatiques', cost: 25000, cashflow: 1100, icon: '🥤' },
   { id: 'appli', name: 'Application mobile rentable', cost: 28000, cashflow: 1300, icon: '📱' },
   { id: 'scpi', name: 'Parts de SCPI de bureaux', cost: 30000, cashflow: 1200, icon: '🏬' },
-  { id: 'gite', name: 'Gîte rural', cost: 35000, cashflow: 1600, icon: '🏡' },
-  { id: 'parking', name: 'Parking souterrain de 10 places', cost: 40000, cashflow: 1800, icon: '🅿️' },
-  { id: 'local', name: 'Local commercial loué', cost: 45000, cashflow: 2000, icon: '🏪' },
-  { id: 'soutien', name: 'Franchise de soutien scolaire', cost: 50000, cashflow: 2300, icon: '📚' },
-  { id: 'creche', name: 'Micro-crèche', cost: 55000, cashflow: 2500, icon: '🧸' },
+  { id: 'gite', name: 'Gîte rural en Anjou', cost: 35000, cashflow: 1600, icon: '🏡' },
+  { id: 'parking', name: 'Parking souterrain de 10 places, square Jean-Monnet', cost: 40000, cashflow: 1800, icon: '🅿️', place: 'jean-monnet' },
+  { id: 'local', name: 'Local commercial loué rue des Poëliers', cost: 45000, cashflow: 2000, icon: '🏪', place: 'poeliers' },
+  { id: 'soutien', name: 'Soutien scolaire en franchise, rue David-d\'Angers', cost: 50000, cashflow: 2300, icon: '📚', place: 'david-d-angers' },
+  { id: 'creche', name: 'Micro-crèche rue Saint-Maurille', cost: 55000, cashflow: 2500, icon: '🧸', place: 'saint-maurille' },
   { id: 'bornes', name: 'Bornes de recharge électrique', cost: 60000, cashflow: 2700, icon: '🔌' },
 ];
 
