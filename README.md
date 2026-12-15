@@ -45,14 +45,21 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
 - Pour arrêter avant la fin, ouvrez le menu ⋯ puis **Terminer la partie**. Le joueur le plus avancé gagne et chacun voit le tableau des scores. En cas d'égalité, le meilleur patrimoine net l'emporte.
 - Un ami qui arrive après le lancement reprend la place d'un robot encore en course, avec sa fiche et ses biens. Gardez donc au moins un robot si vous attendez un retardataire. Sans robot libre, seuls les joueurs inscrits avant le lancement peuvent rejoindre.
 
-**Un joueur reste bloqué sur « Connexion… » ?** Son réseau empêche la liaison directe entre appareils. Cela peut arriver même sur le même Wi-Fi, si la box bloque la communication entre appareils, et souvent en 4G. Il faut alors un relais TURN :
+**Relais de secours automatique.** Si la liaison directe n'aboutit pas en quelques secondes (box qui isole les appareils, 4G, serveur PeerJS injoignable depuis le téléphone…), l'invité bascule tout seul sur un relais : les messages passent par un serveur MQTT public (EMQX, puis HiveMQ en secours), en WebSocket sécurisé. Il n'y a rien à régler.
+
+- Les messages sont **chiffrés de bout en bout** (AES-GCM). La clé est dans le lien d'invitation, après le `#k=` : cette partie de l'adresse n'est jamais envoyée à un serveur. Un invité qui tape seulement le code de la salle utilise une clé tirée du code, donc partagez plutôt le lien.
+- Le badge **🔁 Par le relais** indique qu'un invité passe par là ; l'hôte voit dans le menu ⋯ combien de joueurs l'utilisent.
+- Ces serveurs publics sont gratuits et sans garantie de disponibilité : la liaison directe reste le premier choix.
+- Pour tester, ajoutez `&forcer-relais` à l'adresse de l'invité : il passe directement par le relais.
+
+**Toujours bloqué ?** Un relais TURN personnel reste possible :
 
 1. Créez un compte gratuit sur [metered.ca](https://www.metered.ca/stun-turn), rubrique TURN Server.
 2. Copiez le bloc d'identifiants (« ICE Servers Array »).
 3. Chez l'hôte, sur l'écran d'accueil, ouvrez **Relais de connexion**, collez le bloc et enregistrez. Faites-le **avant** de créer la salle.
 4. Le lien d'invitation contient alors le relais : les invités qui l'ouvrent n'ont rien à régler.
 
-Le relais ne transporte que les messages du jeu, quelques kilo-octets par tour.
+Les relais ne transportent que les messages du jeu, quelques kilo-octets par tour.
 
 ## Développement
 
@@ -81,4 +88,4 @@ npm run build
 2. Dans le dépôt, ouvrez **Settings → Pages → Source** et choisissez **GitHub Actions**.
 3. À chaque push, le workflow `.github/workflows/deploy.yml` teste, construit et publie le site à l'adresse `https://<utilisateur>.github.io/<dépôt>/`.
 
-Le service de mise en relation est le serveur public et gratuit de PeerJS. Aucune donnée de jeu n'y transite : seule la poignée de main WebRTC passe par lui.
+Le service de mise en relation est le serveur public et gratuit de PeerJS. Aucune donnée de jeu n'y transite : seule la poignée de main WebRTC passe par lui. Le relais de secours utilise les brokers MQTT publics `broker.emqx.io` et `broker.hivemq.com`, sans compte ; les messages y passent chiffrés.

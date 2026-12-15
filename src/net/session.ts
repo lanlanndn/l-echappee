@@ -2,6 +2,7 @@
 // les invités envoient des actions et reçoivent l'état complet (sans les pioches) à chaque changement.
 
 import Peer, { type DataConnection } from 'peerjs';
+import { GuestRelayLink, HostRelay, importKey, isInviteKey, keyFromCode, newInviteKey, type Link } from './relay';
 import type { Action, GameState } from '../engine/types';
 import { applyAction, autoPlay, createGame, playerById, publicView, seatOf, waitingFor } from '../engine/game';
 
@@ -33,6 +34,11 @@ export interface Session {
   status: Status;
   statusText: string;
   linkFailed?: boolean;
+  /** Invité : comment il est relié à l'hôte. Hôte : nombre d'invités passés par le relais. */
+  via?: 'direct' | 'relais' | null;
+  relayedGuests?: number;
+  /** Hôte : clé de chiffrement du relais, à placer dans le lien d'invitation (#k=…). */
+  inviteKey?: string;
   send(action: Action): Promise<string | undefined>;
   sendChat(text: string): void;
   subscribe(fn: () => void): () => void;
@@ -77,8 +83,20 @@ export function savedHostGame(): { code: string; state: GameState } | null {
 
 export function forgetHostGame() {
   const code = store.get('echappee-host-code');
-  if (code) store.del('echappee-host-state-' + code);
+  if (code) { store.del('echappee-host-state-' + code); store.del('echappee-host-key-' + code); }
   store.del('echappee-host-code');
+}
+
+/** Clé du relais transmise dans le fragment du lien (#k=…), qui ne part jamais vers un serveur. */
+export function inviteKeyFromUrl(): string | null {
+  const k = new URLSearchParams(location.hash.slice(1)).get('k');
+  return isInviteKey(k) ? k : null;
+}
+
+function hostInviteKey(code: string): string {
+  let k = store.get('echappee-host-key-' + code);
+  if (!isInviteKey(k)) { k = newInviteKey(); store.set('echappee-host-key-' + code, k); }
+  return k;
 }
 
 // ------------------------------------------------------------------ relais TURN
@@ -139,7 +157,9 @@ abstract class Base implements Session {
   protected peer: Peer | null = null;
   protected closed = false;
   abstract isHost: boolean;
-  constructor(public code: string, public pid: string) {}
+  code: string;
+  pid: string;
+  constructor(code: string, pid: string) { this.code = code; this.pid = pid; }
   abstract send(action: Action): Promise<string | undefined>;
   abstract sendChat(text: string): void;
   subscribe(fn: () => void) { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; }
@@ -148,11 +168,29 @@ abstract class Base implements Session {
   close() { this.closed = true; this.peer?.destroy(); }
 }
 
+/** Une connexion PeerJS vue comme une liaison générique. */
+function peerLink(c: DataConnection): Link {
+  const l: Link = {
+    via: 'direct',
+    get open() { return c.open; },
+    send: (m) => { if (c.open) c.send(m); },
+    close: () => c.close(),
+    onData: () => {},
+    onClose: () => {},
+  };
+  c.on('data', (m) => l.onData(m));
+  c.on('close', () => l.onClose());
+  return l;
+}
+
 // ------------------------------------------------------------------ hôte
 
 export class HostSession extends Base {
   isHost = true;
-  private conns = new Map<string, DataConnection>();
+  inviteKey: string;
+  private conns = new Map<string, Link>();
+  private relay: HostRelay;
+  private peerOpen = false;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private waitKey = '';
   private retries = 0;
@@ -167,18 +205,37 @@ export class HostSession extends Base {
       this.state = applyAction(createGame(pid, seed), pid, { type: 'join', name, color }).state;
     }
     store.set('echappee-host-code', code);
+    this.inviteKey = hostInviteKey(code);
     this.persist();
+    // Relais de secours : toujours à l'écoute, pour qu'un invité puisse basculer dessus à tout moment.
+    this.relay = new HostRelay(code, Promise.all([importKey(this.inviteKey), keyFromCode(code)]), (l) => this.accept(l));
+    this.relay.onChange = () => this.refreshStatus();
     this.open();
     this.schedule();
   }
 
+  get relayedGuests() {
+    let n = 0;
+    for (const c of this.conns.values()) if (c.via === 'relais') n++;
+    return n;
+  }
+
+  /** La salle est ouverte dès que le serveur PeerJS OU au moins un broker du relais répond. */
+  private refreshStatus(problem = 'Connexion au serveur de mise en relation…') {
+    if (this.closed) return;
+    if (this.peerOpen) this.setStatus('online', 'Salle ouverte');
+    else if (this.relay.up > 0) this.setStatus('online', 'Salle ouverte (par le relais uniquement)');
+    else this.setStatus('reconnecting', problem);
+  }
+
   private open() {
     this.peer = new Peer(PREFIX + this.code, { config: iceConfig(), debug: 0 });
-    this.peer.on('open', () => { this.retries = 0; this.setStatus('online', 'Salle ouverte'); });
-    this.peer.on('connection', (c) => this.accept(c));
+    this.peer.on('open', () => { this.retries = 0; this.peerOpen = true; this.refreshStatus(); });
+    this.peer.on('connection', (c) => this.accept(peerLink(c)));
     this.peer.on('disconnected', () => {
       if (this.closed) return;
-      this.setStatus('reconnecting', 'Reconnexion au serveur de mise en relation…');
+      this.peerOpen = false;
+      this.refreshStatus('Reconnexion au serveur de mise en relation…');
       setTimeout(() => this.peer && !this.peer.destroyed && this.peer.reconnect(), 1500);
     });
     this.peer.on('error', (err: { type?: string }) => {
@@ -186,29 +243,33 @@ export class HostSession extends Base {
       if (err.type === 'unavailable-id' && this.retries < 12) {
         // Après un rechargement, l'ancien identifiant met quelques secondes à se libérer.
         this.retries++;
-        this.setStatus('reconnecting', `Réouverture de la salle ${this.code}… (essai ${this.retries})`);
+        this.peerOpen = false;
+        this.refreshStatus(`Réouverture de la salle ${this.code}… (essai ${this.retries})`);
         this.peer?.destroy();
         setTimeout(() => this.open(), 2500);
         return;
       }
       if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
-        this.setStatus('reconnecting', 'Réseau instable, nouvel essai…');
+        this.peerOpen = false;
+        this.refreshStatus('Réseau instable, nouvel essai…');
         return;
       }
       if (err.type === 'peer-unavailable') return;
+      if (this.relay.up > 0) return; // le relais prend le relais
       this.setStatus('error', `Erreur réseau : ${err.type ?? 'inconnue'}`);
     });
   }
 
-  private accept(c: DataConnection) {
+  private accept(c: Link) {
     let pid = '';
-    c.on('data', (raw) => {
+    c.onData = (raw) => {
       const msg = raw as ToHost;
       if (msg.t === 'hello') {
         if (msg.v !== PROTOCOL) { c.send({ t: 'fatal', error: 'Version du jeu différente : rechargez la page.' } satisfies ToClient); return; }
         pid = msg.pid;
-        this.conns.get(pid)?.close();
+        const prev = this.conns.get(pid);
         this.conns.set(pid, c);
+        if (prev && prev !== c) prev.close();
         const r = applyAction(this.state!, pid, { type: 'join', name: msg.name, color: msg.color });
         if (r.error) { c.send({ t: 'fatal', error: r.error } satisfies ToClient); return; }
         this.commit(r.state);
@@ -220,15 +281,15 @@ export class HostSession extends Base {
         const err = this.apply(pid, msg.action);
         c.send({ t: 'result', id: msg.id, error: err } satisfies ToClient);
       } else if (msg.t === 'chat') this.pushChat(pid, msg.text);
-    });
-    c.on('close', () => {
+    };
+    c.onClose = () => {
       if (!pid || this.conns.get(pid) !== c) return;
       this.conns.delete(pid);
       if (this.state && playerById(this.state, seatOf(this.state, pid))) {
         const r = applyAction(this.state, this.pid, { type: 'set_connected', playerId: pid, connected: false });
         if (!r.error) this.commit(r.state);
       }
-    });
+    };
   }
 
   private apply(actor: string, action: Action): string | undefined {
@@ -302,37 +363,62 @@ export class HostSession extends Base {
 
   close() {
     for (const t of this.timers) clearTimeout(t);
+    this.relay.close();
     super.close();
   }
 }
 
 // ------------------------------------------------------------------ invité
 
+/** Délai avant d'essayer le relais si la liaison directe n'est pas établie. */
+const RELAY_AFTER_MS = 6000;
+
 export class GuestSession extends Base {
   isHost = false;
+  via: 'direct' | 'relais' | null = null;
+  /** Liaison active avec l'hôte (directe ou par le relais). */
+  private link: Link | null = null;
+  /** Tentative PeerJS en cours. */
   private conn: DataConnection | null = null;
+  private relay: GuestRelayLink | null = null;
+  private relayTimer: ReturnType<typeof setTimeout> | undefined;
+  private key: Promise<CryptoKey>;
   private reqId = 0;
   private pendingReq = new Map<number, (e?: string) => void>();
   private attempts = 0;
   /** Vrai quand la salle répond mais que la liaison directe n'aboutit pas (réseau qui bloque WebRTC). */
   linkFailed = false;
+  private name: string;
+  private color: string;
 
-  constructor(code: string, pid: string, private name: string, private color: string) {
+  constructor(code: string, pid: string, name: string, color: string) {
     super(code, pid);
+    this.name = name;
+    this.color = color;
+    const k = inviteKeyFromUrl();
+    this.key = k ? importKey(k) : keyFromCode(code);
+    // ?forcer-relais : passe directement par le relais (tests, ou réseau où WebRTC ne marche jamais).
+    if (new URLSearchParams(location.search).has('forcer-relais')) { this.startRelay(); return; }
     this.peer = new Peer({ config: iceConfig(), debug: 0 });
     this.peer.on('open', () => this.connect());
     this.peer.on('error', (err: { type?: string }) => {
       if (this.closed) return;
       if (err.type === 'peer-unavailable') {
-        this.setStatus('reconnecting', this.state ? 'L\'hôte est momentanément absent, on réessaie…' : `Salle ${code} introuvable pour l'instant, on réessaie…`);
-        this.retry();
-        return;
-      }
-      this.setStatus('reconnecting', `Réseau instable (${err.type ?? 'erreur'}), on réessaie…`);
+        this.note(this.state ? 'L\'hôte est momentanément absent, on réessaie…' : `Salle ${code} introuvable pour l'instant, on réessaie…`);
+      } else this.note(`Réseau instable (${err.type ?? 'erreur'}), on réessaie…`);
+      this.startRelay();
       this.retry();
     });
     this.peer.on('disconnected', () => { if (!this.closed) setTimeout(() => this.peer && !this.peer.destroyed && this.peer.reconnect(), 1500); });
+    this.armRelay(RELAY_AFTER_MS);
   }
+
+  private get linked() { return !!this.link?.open; }
+
+  /** Message d'attente, sans écraser l'état « connecté » si le relais tient la liaison. */
+  private note(text: string) { if (!this.linked) this.setStatus('reconnecting', text); }
+
+  private hello(): ToHost { return { t: 'hello', v: PROTOCOL, pid: this.pid, name: this.name, color: this.color }; }
 
   private retry() {
     if (this.closed) return;
@@ -340,57 +426,110 @@ export class GuestSession extends Base {
     setTimeout(() => this.connect(), Math.min(8000, 1000 * this.attempts));
   }
 
+  private armRelay(ms: number) {
+    clearTimeout(this.relayTimer);
+    this.relayTimer = setTimeout(() => this.startRelay(), ms);
+  }
+
+  private startRelay() {
+    if (this.closed || this.linked || this.relay) return;
+    const r = new GuestRelayLink(this.code, this.key, () => this.hello());
+    this.relay = r;
+    r.onOpen = () => { if (this.linked) { this.relay = null; r.close(); } else this.adopt(r); };
+    r.onData = (m) => { if (this.link === r) this.handle(m as ToClient); };
+    r.onClose = () => {
+      if (this.relay === r) this.relay = null;
+      if (this.closed) return;
+      if (this.link === r) this.lost();
+      else if (!this.linked) this.armRelay(5000);
+    };
+  }
+
+  private adopt(l: Link) {
+    const before = this.link;
+    this.link = l;
+    this.via = l.via;
+    this.attempts = 0;
+    this.linkFailed = false;
+    clearTimeout(this.relayTimer);
+    if (l.via === 'direct' && this.relay) { const r = this.relay; this.relay = null; r.close(); }
+    if (before && before !== l) before.close();
+    this.setStatus('online', l.via === 'direct' ? 'Connecté (liaison directe)' : 'Connecté par le relais');
+  }
+
+  private lost() {
+    this.link = null;
+    if (this.closed) return;
+    this.via = null;
+    for (const r of this.pendingReq.values()) r('Connexion perdue.');
+    this.pendingReq.clear();
+    this.setStatus('reconnecting', 'Connexion perdue, reconnexion…');
+    this.retry();
+    this.armRelay(3000);
+  }
+
   private connect() {
     if (this.closed || !this.peer || this.peer.destroyed || this.peer.disconnected) return;
+    if (this.linked) return; // déjà relié (par le relais) : inutile d'insister
     this.conn?.close();
     const c = this.peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' });
     this.conn = c;
+    const l = peerLink(c);
     const timeout = setTimeout(() => {
       if (c.open) return;
-      this.linkFailed = true;
-      this.setStatus('reconnecting', savedRelay()
-        ? 'La salle répond, mais la liaison n\'aboutit pas, même avec le relais. Vérifiez ses identifiants. On réessaie…'
-        : 'La salle répond, mais vos deux appareils n\'arrivent pas à se relier directement. Il faut un relais (voir ci-dessous). On réessaie…');
       if (this.conn === c) this.conn = null; // évite que l'évènement « close » relance une seconde tentative
       c.close();
+      if (this.linked) return;
+      this.linkFailed = true;
+      this.note(savedRelay()
+        ? 'La salle répond, mais la liaison n\'aboutit pas, même avec le relais TURN. Essai par le relais de secours…'
+        : 'Vos deux appareils n\'arrivent pas à se relier directement. Essai par le relais de secours…');
+      this.startRelay();
       this.retry();
     }, 12000);
     c.on('open', () => {
       clearTimeout(timeout);
-      this.attempts = 0;
-      this.linkFailed = false;
-      c.send({ t: 'hello', v: PROTOCOL, pid: this.pid, name: this.name, color: this.color } satisfies ToHost);
-      this.setStatus('online', 'Connecté');
+      this.adopt(l);
+      l.send(this.hello());
     });
-    c.on('data', (raw) => {
-      const msg = raw as ToClient;
-      if (msg.t === 'state') { this.state = msg.state; this.emit(); }
-      else if (msg.t === 'result') { this.pendingReq.get(msg.id)?.(msg.error); this.pendingReq.delete(msg.id); }
-      else if (msg.t === 'chat') { this.chat = [...this.chat.slice(-60), msg.msg]; this.emit(); }
-      else if (msg.t === 'chat_history') { this.chat = msg.msgs; this.emit(); }
-      else if (msg.t === 'fatal') { this.setStatus('error', msg.error); this.close(); }
-    });
-    c.on('close', () => {
+    l.onData = (m) => { if (this.link === l) this.handle(m as ToClient); };
+    l.onClose = () => {
       clearTimeout(timeout);
-      if (this.closed || this.conn !== c) return;
-      for (const r of this.pendingReq.values()) r('Connexion perdue.');
-      this.pendingReq.clear();
-      this.setStatus('reconnecting', 'Connexion perdue, reconnexion…');
-      this.retry();
-    });
+      if (this.conn === c) this.conn = null;
+      if (this.closed) return;
+      if (this.link === l) this.lost();
+    };
+  }
+
+  private handle(msg: ToClient) {
+    if (msg.t === 'state') { this.state = msg.state; this.emit(); }
+    else if (msg.t === 'result') { this.pendingReq.get(msg.id)?.(msg.error); this.pendingReq.delete(msg.id); }
+    else if (msg.t === 'chat') { this.chat = [...this.chat.slice(-60), msg.msg]; this.emit(); }
+    else if (msg.t === 'chat_history') { this.chat = msg.msgs; this.emit(); }
+    else if (msg.t === 'fatal') { this.setStatus('error', msg.error); this.close(); }
   }
 
   send(action: Action): Promise<string | undefined> {
-    if (!this.conn?.open) return Promise.resolve('Pas de connexion avec l\'hôte.');
+    const l = this.link;
+    if (!l?.open) return Promise.resolve('Pas de connexion avec l\'hôte.');
     const id = ++this.reqId;
     return new Promise((res) => {
       this.pendingReq.set(id, res);
-      this.conn!.send({ t: 'action', id, action } satisfies ToHost);
+      l.send({ t: 'action', id, action } satisfies ToHost);
       setTimeout(() => { if (this.pendingReq.has(id)) { this.pendingReq.delete(id); res('L\'hôte ne répond pas.'); } }, 10000);
     });
   }
 
   sendChat(text: string) {
-    if (this.conn?.open) this.conn.send({ t: 'chat', text } satisfies ToHost);
+    this.link?.send({ t: 'chat', text } satisfies ToHost);
+  }
+
+  close() {
+    clearTimeout(this.relayTimer);
+    const r = this.relay;
+    this.relay = null;
+    super.close();
+    r?.close();
+    this.link?.close();
   }
 }
