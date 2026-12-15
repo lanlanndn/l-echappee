@@ -17,7 +17,7 @@ const write = (k: string, v: string) => { try { localStorage.setItem(k, v); } ca
 
 function setRoomInUrl(code: string | null) {
   const u = new URL(location.href);
-  if (code) u.searchParams.set('salle', code); else u.searchParams.delete('salle');
+  if (code) u.searchParams.set('salle', code); else { u.searchParams.delete('salle'); u.hash = ''; }
   history.replaceState(null, '', u);
 }
 

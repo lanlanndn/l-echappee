@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Action, GameState } from '../engine/types';
-import { savedRelay, relayToParam, type Session } from '../net/session';
+import { savedRelay, relayToParam, inviteKeyFromUrl, type Session } from '../net/session';
 import { RelaySettings } from './Relay';
 import { playerById, seatOf, turnLabel, waitingFor, COLORS } from '../engine/game';
 import { PHASES } from '../engine/economy';
@@ -65,7 +65,8 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   };
 
   const relay = savedRelay();
-  const link = `${location.origin}${location.pathname}?salle=${session.code}${relay ? '&relais=' + relayToParam(relay) : ''}`;
+  const key = session.inviteKey ?? inviteKeyFromUrl();
+  const link = `${location.origin}${location.pathname}?salle=${session.code}${relay ? '&relais=' + relayToParam(relay) : ''}${key ? '#k=' + key : ''}`;
   const copy = () => navigator.clipboard?.writeText(link).then(() => { setErr(null); setMenu(false); setToast({ id: -1, title: 'Lien copié', text: link }); setTimeout(() => setToast(null), 2500); });
   const endGame = () => { setMenu(false); if (confirm('Terminer la partie maintenant ? Le joueur le plus avancé gagne, et chacun voit le tableau des scores.')) { setEndClosed(false); act({ type: 'end_game' }); } };
   const leave = () => { setMenu(false); if (session.state?.phase === 'ended' || confirm(session.isHost ? 'Quitter ? La partie sera sauvegardée sur cet appareil, mais les autres ne pourront plus jouer tant que vous ne revenez pas.' : 'Quitter la partie ?')) onLeave(); };
@@ -105,6 +106,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
         <Timer s={s} />
         <span class="spacer" />
         {!online && <span class="pill bad" title={session.statusText}>🟠 <span class="hide-sm">{session.statusText}</span></span>}
+        {online && session.via === 'relais' && <span class="pill" title="La liaison directe n'a pas abouti : les messages passent, chiffrés, par un serveur relais public. Un peu plus lent, mais ça marche.">🔁 <span class="hide-sm">Par le relais</span></span>}
         <button class="hide-mobile invite" onClick={copy} title="Copier le lien d'invitation"><Glyph name="lien" size={16} /> Inviter · <b>{session.code}</b></button>
         <div class="menu-wrap">
           <button class="icon-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
@@ -119,7 +121,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
                 {inGame && <button role="menuitem" onClick={() => setView('journal')}>Journal de la partie</button>}
                 <button role="menuitem" onClick={() => { setMenu(false); setModal('rules'); }}>Règles du jeu</button>
                 <button role="menuitem" onClick={() => { setMenu(false); setModal('life'); }}>Simulateur « Ma vraie vie »</button>
-                <div class="menu-info">{online ? '🟢' : '🟠'} {session.isHost ? 'Vous êtes l\'hôte : gardez cet onglet ouvert' : session.statusText}</div>
+                <div class="menu-info">{online ? '🟢' : '🟠'} {session.isHost ? 'Vous êtes l\'hôte : gardez cet onglet ouvert' : session.statusText}{session.isHost && session.relayedGuests ? ` · ${session.relayedGuests} joueur${session.relayedGuests > 1 ? 's' : ''} par le relais` : ''}</div>
                 <AppearancePicker />
                 {s.phase === 'ended' && endClosed && <button role="menuitem" onClick={() => { setMenu(false); setEndClosed(false); }}>Tableau des scores</button>}
                 {session.isHost && s.phase === 'playing' && <button role="menuitem" class="danger" onClick={endGame}>Terminer la partie</button>}
