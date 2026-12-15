@@ -5,7 +5,7 @@ import type { DealCard } from '../engine/data/cards';
 import { LARGE, DREAMS, MANEGE, MANEGE_INFO, LARGE_EVENT_INFO, LARGE_SMALL } from '../engine/data/board';
 import { Glyph, CELL_GLYPH, EVENT_GLYPH, LARGE_COLORS, type GlyphName } from './icons';
 import type { LargeBusiness } from '../engine/data/board';
-import { instrument } from '../engine/data/instruments';
+import { rangeOf } from '../engine/economy';
 import { fmt, computeSheet } from '../engine/finance';
 import { playerById, quoteProperty, marketEligible, dreamCost, formationCost, waitingFor, FEE, shareOf, LARGE_SHARES } from '../engine/game';
 import { pct, rate } from './hooks';
@@ -253,7 +253,7 @@ export function DealSummary({ card, s }: { card: DealCard; s: GameState }) {
       {card.stock && (
         <div class="facts">
           <div><span>Cours actuel</span><b>{s.economy.prices[card.stock.symbol].toLocaleString('fr-FR')} €</b></div>
-          <div><span>Fourchette habituelle</span><b>{instrument(card.stock.symbol).range.join(' – ')} €</b></div>
+          <div><span>Fourchette habituelle</span><b>{rangeOf(s.economy, card.stock.symbol).map((v) => Math.round(v)).join(' – ')} €</b></div>
           <div><span>Revenu mensuel / titre</span><b>{(s.economy.dividends[card.stock.symbol] ?? 0).toFixed(2).replace('.', ',')} €</b></div>
         </div>
       )}

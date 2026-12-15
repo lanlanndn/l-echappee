@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyAction, seatOf, createGame, currentPlayer, waitingFor, autoPlay, playerById, quoteProperty, publicView, takeLiquid, liquidWealth, opaPrice, enterLarge, resolveLarge, lifestyleOf, dreamReady, LARGE_HITS, RELAUNCH_CAPITAL, settleLarge, shareOf, proCapacity, largeProgress } from '../src/engine/game';
 import { computeSheet, incomeTaxAnnual, payment, isFree } from '../src/engine/finance';
 import { dealById } from '../src/engine/data/cards';
+import { initEconomy, stepEconomy, rangeOf } from '../src/engine/economy';
 import { LARGE, LARGE_SMALL } from '../src/engine/data/board';
 import type { LargeBusiness } from '../src/engine/data/board';
 import type { GameState } from '../src/engine/types';
@@ -437,5 +438,74 @@ describe('Grand Large : de l\'enjeu (12/2026)', () => {
     expect(h.cash).toBe(1_000_000 - 20_000);
     resolveLarge(s, h);
     expect(h.cash).toBe(1_000_000 - 20_000);
+  });
+});
+
+describe('bourse', () => {
+  it('les fourchettes habituelles suivent l\'inflation', () => {
+    const e = initEconomy({ rng: 1 });
+    expect(rangeOf(e, 'MONDE')).toEqual([60, 180]);
+    e.cpi = 1.2;
+    expect(rangeOf(e, 'MONDE')).toEqual([72, 216]);
+    const h = { rng: 7 };
+    for (let m = 0; m < 24; m++) stepEconomy(e, h);
+    expect(e.cpi).toBeGreaterThan(1.2);
+  });
+
+  it('les dividendes reviennent peu à peu vers leur niveau normal', () => {
+    const e = initEconomy({ rng: 1 });
+    e.dividends.BANQ = 0.065; // après un scandale
+    const h = { rng: 3 };
+    for (let m = 0; m < 24; m++) stepEconomy(e, h);
+    expect(e.dividends.BANQ).toBeGreaterThan(0.1);
+    expect(e.dividends.BANQ).toBeLessThan(0.13 * e.cpi!);
+  });
+
+  it('les cartes bourse appliquent un multiplicateur, jamais un cours fixe', () => {
+    for (const id of ['s-biov-4', 's-biov-28', 's-energ-30', 's-luxe-680', 's-banq-16']) {
+      const c = dealById(id);
+      expect(c.stock?.mult).toBeTypeOf('number');
+      expect((c.stock as Record<string, unknown>).price).toBeUndefined();
+    }
+  });
+
+  it('Novalis n\'est cotée qu\'après son introduction, qui tranche à pile ou face', () => {
+    expect(initEconomy({ rng: 1 }).prices.NOVA).toBeUndefined();
+    let up = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const e = initEconomy({ rng: seed });
+      e.prices.NOVA = 20;
+      e.ipo = 'NOVA';
+      stepEconomy(e, { rng: seed * 31 });
+      expect(e.ipo).toBeUndefined();
+      const p = e.prices.NOVA;
+      expect(p >= 30 || p <= 13).toBe(true);
+      if (p >= 30) up++;
+    }
+    expect(up).toBeGreaterThan(70);
+    expect(up).toBeLessThan(130);
+  });
+
+  it('une ancienne sauvegarde sans indice des prix ni volatilité avance sans erreur', () => {
+    const e = initEconomy({ rng: 1 });
+    delete e.cpi; delete e.fear; delete e.trend;
+    stepEconomy(e, { rng: 5 });
+    expect(e.cpi).toBeGreaterThan(1);
+    expect(Object.values(e.prices).every((v) => Number.isFinite(v))).toBe(true);
+  });
+
+  it('les cours bougent nettement : la crypto varie de plus de 15 % par tour en médiane', () => {
+    const moves: number[] = [];
+    for (let seed = 1; seed <= 40; seed++) {
+      const e = initEconomy({ rng: seed });
+      const h = { rng: seed * 97 };
+      for (let t = 0; t < 40; t++) {
+        const before = e.prices.CRYPTO;
+        for (let m = 0; m < 3; m++) stepEconomy(e, h);
+        moves.push(Math.abs(Math.log(e.prices.CRYPTO / before)));
+      }
+    }
+    moves.sort((a, b) => a - b);
+    expect(moves[Math.floor(moves.length / 2)]).toBeGreaterThan(0.15);
   });
 });

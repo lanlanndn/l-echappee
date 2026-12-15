@@ -4,10 +4,11 @@ import { computeSheet, fmt, LIVRET_CAP, INSURANCE_COST, GLI_RATE, payment, CONSO
 import { professionById } from '../engine/data/professions';
 import { DREAMS, LARGE } from '../engine/data/board';
 import type { LargeBusiness } from '../engine/data/board';
-import { INSTRUMENTS } from '../engine/data/instruments';
+import { listed } from '../engine/data/instruments';
+import { rangeOf } from '../engine/economy';
 import { dreamCost, dreamReady, quoteHoldingSale, FEE, playerById, largeProgress, largeDebtPayment, largeAssetQuote, proCapacity, shareOf, PRO_RATE, PRO_MONTHS } from '../engine/game';
 import { pct } from './hooks';
-import { MarketOverview, StockChart, SERIES, priceSeries } from './StockCharts';
+import { MarketOverview, StockChart, SERIES, priceSeries, firstPrices } from './StockCharts';
 
 type Act = (a: Action) => Promise<void>;
 
@@ -193,13 +194,13 @@ function LargeAssets({ s, p, act }: { s: GameState; p: Player; act: Act }) {
 
 export function Market({ s, p, act }: { s: GameState; p: Player | undefined; act: Act }) {
   const [qty, setQty] = useState<Record<string, number>>({});
-  const start = priceSeries(s)[0].prices;
+  const start = firstPrices(priceSeries(s), s);
   return (
     <div class="col market">
       <p class="small muted">Les cours bougent chaque mois selon la conjoncture. Vous pouvez acheter et vendre à tout moment, sauf un titre qu'un autre joueur vient de piocher sur une carte Opportunité : lui seul peut l'acheter jusqu'à son prochain tour. Frais : 0,5 %. Impôt sur les plus-values : 30 % (17,2 % dans le PEA).</p>
       <MarketOverview s={s} />
       <div class="stock-grid">
-        {INSTRUMENTS.map((inst) => {
+        {listed(s.economy.prices).map((inst) => {
           const price = s.economy.prices[inst.symbol];
           const h = p?.holdings.find((x) => x.symbol === inst.symbol);
           const q = qty[inst.symbol] ?? 10;
@@ -207,7 +208,7 @@ export function Market({ s, p, act }: { s: GameState; p: Player | undefined; act
           const div = s.economy.dividends[inst.symbol];
           const lock = s.stockLocks?.[inst.symbol];
           const locked = !!lock && lock !== p?.id;
-          const perf = price / start[inst.symbol] - 1;
+          const perf = price / (start[inst.symbol] ?? price) - 1;
           return (
             <div class="card stock-card">
               <div class="row stock-head">
@@ -217,10 +218,10 @@ export function Market({ s, p, act }: { s: GameState; p: Player | undefined; act
               </div>
               <div class="row">
                 <span class="num stock-price">{price.toLocaleString('fr-FR')} €</span>
-                <span class={`small num ${perf >= 0 ? 'good' : 'bad'}`}>{perf >= 0 ? '+' : '−'}{Math.abs(Math.round(perf * 100))} % depuis le début</span>
+                <span class={`small num ${perf >= 0 ? 'good' : 'bad'}`}>{perf >= 0 ? '+' : '−'}{Math.abs(Math.round(perf * 100))} % {inst.ipo ? 'depuis son introduction' : 'depuis le début'}</span>
               </div>
               <StockChart s={s} symbol={inst.symbol} avgPrice={h?.avgPrice} />
-              <div class="tiny">{div > 0 ? `Revenu ${(div * 12 / price * 100).toFixed(1).replace('.', ',')} %/an · ` : ''}{inst.range.join('–')} € d'habitude</div>
+              <div class="tiny">{div > 0 ? `Revenu ${(div * 12 / price * 100).toFixed(1).replace('.', ',')} %/an · ` : ''}{rangeOf(s.economy, inst.symbol).map((v) => Math.round(v)).join('–')} € d'habitude</div>
               {h && <div class="small">Vous : {h.qty} titres, prix moyen {h.avgPrice.toFixed(2).replace('.', ',')} € <span class={price >= h.avgPrice ? 'good' : 'bad'}>({price >= h.avgPrice ? '+' : ''}{((price / h.avgPrice - 1) * 100).toFixed(0)} %)</span></div>}
               <details class="tiny"><summary>En savoir plus</summary>{inst.help}</details>
               {p && !p.eliminated && (

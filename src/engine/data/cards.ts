@@ -21,7 +21,7 @@ export interface DealCard {
   text: string;
   property?: PropertySpec;
   business?: { cost: number; cashflow: number };
-  stock?: { symbol: string; price?: number; mult?: number };
+  stock?: { symbol: string; mult?: number; ipo?: boolean };
   lesson?: string;
   copies?: number;
 }
@@ -30,7 +30,7 @@ const P = (id: string, size: 'small' | 'big', title: string, text: string, prope
   ({ id, size, type: 'property', title, text, property, lesson, copies });
 const BZ = (id: string, size: 'small' | 'big', title: string, text: string, cost: number, cashflow: number, lesson?: string, copies = 1): DealCard =>
   ({ id, size, type: 'business', title, text, business: { cost, cashflow }, lesson, copies });
-const S = (id: string, title: string, text: string, stock: { symbol: string; price?: number; mult?: number }, lesson?: string, copies = 1): DealCard =>
+const S = (id: string, title: string, text: string, stock: { symbol: string; mult?: number; ipo?: boolean }, lesson?: string, copies = 1): DealCard =>
   ({ id, size: 'small', type: 'stock', title, text, stock, lesson, copies });
 
 export const DEALS: DealCard[] = [
@@ -62,20 +62,22 @@ export const DEALS: DealCard[] = [
   BZ('s-sono', 'small', 'Location de matériel de sono', 'Du matériel professionnel loué pour les mariages.', 6000, 200),
   BZ('s-solaire', 'small', 'Panneaux solaires sur un hangar', 'Vous financez une installation et revendez l\'électricité (contrat sur 20 ans).', 7500, 120, 'Faible rendement, mais très stable et sans effort.'),
   // --- Petites affaires : bourse ---
-  S('s-biov-4', 'Biovance chute à 4 €', 'Résultats décevants, le titre s\'effondre. Fourchette habituelle : 2 € à 40 €.', { symbol: 'BIOV', price: 4 },
+  S('s-biov-4', 'Biovance s\'effondre de 65 %', 'Résultats décevants, le titre s\'écroule.', { symbol: 'BIOV', mult: 0.35 },
     'Acheter quand tout le monde vend… à condition d\'accepter de tout perdre.', 2),
-  S('s-biov-10', 'Biovance à 10 €', 'Le titre se stabilise avant un nouvel essai clinique.', { symbol: 'BIOV', price: 10 }),
-  S('s-biov-28', 'Biovance grimpe à 28 €', 'Rumeur de rachat par un laboratoire américain.', { symbol: 'BIOV', price: 28 }, 'Vendre sur la rumeur : c\'est le bon moment pour les détenteurs.'),
-  S('s-energ-30', 'Énergéa tombe à 30 €', 'Le prix du gaz baisse, le marché sanctionne Énergéa.', { symbol: 'ENERG', price: 30 }, 'Un dividende stable acheté moins cher, c\'est un meilleur rendement.', 2),
-  S('s-energ-48', 'Énergéa à 48 €', 'Record historique après de bons résultats.', { symbol: 'ENERG', price: 48 }),
-  S('s-luxe-470', 'Maison Orsel recule à 470 €', 'La demande chinoise ralentit.', { symbol: 'LUXE', price: 470 }),
-  S('s-luxe-680', 'Maison Orsel monte à 680 €', 'Ventes record pour les fêtes.', { symbol: 'LUXE', price: 680 }),
-  S('s-banq-16', 'Crédit Rhodanien à 16 €', 'Inquiétudes sur les créances immobilières.', { symbol: 'BANQ', price: 16 }),
-  S('s-banq-36', 'Crédit Rhodanien à 36 €', 'Les marges des banques profitent de la hausse des taux.', { symbol: 'BANQ', price: 36 }),
+  S('s-biov-10', 'Biovance recule de 15 %', 'Le titre s\'essouffle avant un nouvel essai clinique.', { symbol: 'BIOV', mult: 0.85 }),
+  S('s-biov-28', 'Biovance bondit de 120 %', 'Rumeur de rachat par un laboratoire américain.', { symbol: 'BIOV', mult: 2.2 }, 'Vendre sur la rumeur : c\'est le bon moment pour les détenteurs.'),
+  S('s-energ-30', 'Énergéa perd 25 %', 'Le prix du gaz baisse, le marché sanctionne Énergéa.', { symbol: 'ENERG', mult: 0.75 }, 'Un dividende stable acheté moins cher, c\'est un meilleur rendement.', 2),
+  S('s-energ-48', 'Énergéa gagne 20 %', 'Bons résultats : le titre s\'envole.', { symbol: 'ENERG', mult: 1.2 }),
+  S('s-luxe-470', 'Maison Orsel recule de 20 %', 'La demande chinoise ralentit.', { symbol: 'LUXE', mult: 0.8 }),
+  S('s-luxe-680', 'Maison Orsel monte de 15 %', 'Ventes record pour les fêtes.', { symbol: 'LUXE', mult: 1.15 }),
+  S('s-banq-16', 'Crédit Rhodanien chute de 45 %', 'Inquiétudes sur les créances immobilières.', { symbol: 'BANQ', mult: 0.55 }),
+  S('s-banq-36', 'Crédit Rhodanien gagne 20 %', 'Les marges des banques profitent de la hausse des taux.', { symbol: 'BANQ', mult: 1.2 }),
   S('s-monde-dip', 'L\'ETF Monde recule de 12 %', 'Un mois noir sur les marchés mondiaux.', { symbol: 'MONDE', mult: 0.88 },
     'Investir régulièrement, y compris quand ça baisse, lisse le prix d\'achat.', 2),
   S('s-crypto-crash', 'Le panier crypto perd 40 %', 'Une plateforme d\'échange fait faillite.', { symbol: 'CRYPTO', mult: 0.6 }),
   S('s-crypto-moon', 'Le panier crypto s\'envole de 80 %', 'Euphorie générale sur les réseaux sociaux.', { symbol: 'CRYPTO', mult: 1.8 }, 'Un actif sans revenu ne vaut que ce qu\'un autre acceptera de payer.'),
+  S('s-nova-ipo', 'Introduction en bourse : Novalis', 'La jeune pousse d\'IA Novalis entre en bourse. Vous êtes seul·e à pouvoir souscrire avant son premier mois de cotation : une chance sur deux que le cours s\'envole, une sur deux qu\'il s\'effondre.',
+    { symbol: 'NOVA', ipo: true }, 'Une introduction en bourse est un pari : le prix d\'entrée est fixé par les vendeurs, pas par le marché.'),
   { id: 's-scpi', size: 'small', type: 'scpi', title: 'Collecte ouverte : SCPI Pierre Rendement',
     text: 'Achetez des parts à 200 € : bureaux, commerces et entrepôts loués partout en Europe. Distribution ≈ 5 %/an.',
     stock: { symbol: 'SCPI' }, lesson: 'Immobilier sans gestion, accessible avec peu d\'argent. Mais les frais d\'entrée (10 %) se paient à la revente.', copies: 2 },
