@@ -11,7 +11,11 @@ import { DEALS, MARKET, IMPREVUS, VIE, dealById, marketById, imprevuById, choice
 import type { DealCard, Effect } from './data/cards';
 import { instrument } from './data/instruments';
 import {
-  computeSheet, debtRatio, isFree, payment, propertyValue, propertyFlow, fmt, round,
+  STRUCT_TAX, SCI_MAX_OPEN, SCI_STEPS, investable, valueFactor, proRatio, newHolding, newSci, propFlow, companyFlow, hasHoldingAssets,
+  sciGross, sciOutside, stakePrice, sciPropertyQuote, payPlan, drawRate, structNet,
+} from './structures';
+import {
+  computeSheet, debtRatio, isFree, payment, propertyValue, fmt, round,
   INSURANCE_COST, NOTAIRE, PV_IMMO, PFU, PS, LIVRET_CAP, HCSF_MAX, HCSF_DEROGATION, CONSO_RATE, CONSO_MONTHS,
 } from './finance';
 
@@ -24,18 +28,15 @@ export const LARGE_HITS = { controle: 8, proces: 12, divorce: 20 } as const;
 export const RELAUNCH_CAPITAL = 12;
 /** Une entreprise vendue en urgence part avec cette décote. */
 export const FIRE_SALE = 0.5;
-/** Revente volontaire d'une entreprise ou d'une petite affaire du Grand Large : 85 % de sa valeur. */
-export const LARGE_RESALE = 0.85;
 /** Revente volontaire d'un bien du Manège depuis le Grand Large : frais d'agence et de notaire. */
 export const PROPERTY_SALE_FEES = 0.07;
 /** Vente forcée d'un bien immobilier (fin de tour à découvert) : 80 % de sa valeur. */
 export const PROPERTY_FIRE_SALE = 0.8;
 /** Parts qu'on peut prendre dans une entreprise du Grand Large. */
 export const LARGE_SHARES = [0.25, 0.5, 1] as const;
-/** Prêt professionnel du Grand Large : taux, durée, et mensualités plafonnées à une part de la rente. */
+/** Prêt professionnel du Grand Large (souscrit par la holding) : taux et durée. Plafond des mensualités : `proRatio`. */
 export const PRO_RATE = 0.06;
 export const PRO_MONTHS = 84;
-export const PRO_MAX = 0.4;
 /** Part d'une case du Grand Large détenue par son propriétaire. */
 export const shareOf = (s: GameState, i: number) => s.largeShares?.[i] ?? 1;
 /** Une entreprise du Grand Large déjà possédée se rachète (OPA) à ce prix, payé à son propriétaire. */
@@ -44,8 +45,8 @@ export const opaPrice = (cell: LargeBusiness, share = 1) => round(Math.max(cell.
 export const largeDebtPayment = (p: Player) => p.debts.filter((d) => d.large).reduce((a, d) => a + d.payment, 0);
 /** Progression vers l'objectif du Grand Large : rente gagnée, moins les mensualités des crédits du Grand Large. */
 export const largeProgress = (p: Player) => p.largeIncome - p.largeStartIncome - largeDebtPayment(p);
-/** Mensualité maximale qu'un joueur du Grand Large peut encore emprunter. */
-export const proCapacity = (p: Player) => Math.max(0, round(p.largeIncome * PRO_MAX - largeDebtPayment(p)));
+/** Mensualité maximale qu'un joueur du Grand Large peut encore emprunter (plafond relevé par la part de salaire). */
+export const proCapacity = (p: Player) => Math.max(0, round(p.largeIncome * proRatio(p) - largeDebtPayment(p)));
 /** Dernier tour de la partie (avancé par le sprint final). */
 export const lastMonth = (s: GameState) => s.endMonth ?? s.settings.maxMonths;
 
@@ -269,7 +270,8 @@ function admin(s: GameState, actorId: string, a: Extract<Action, { type: 'admin'
   fail('Commande inconnue.');
 }
 
-const FREE = new Set(['trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'offer_loan', 'answer_offer', 'large_sell']);
+const FREE = new Set(['trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'offer_loan', 'answer_offer', 'large_sell',
+  'holding_mix', 'struct_cash', 'sci_config', 'sci_repay', 'sci_buy']);
 const isFreeAction = (a: Action) => FREE.has(a.type);
 
 // ---------------------------------------------------------------- salon
@@ -477,16 +479,22 @@ export const turnLabel = (m: number) => `Année ${Math.floor((m - 1) / 4) + 1}, 
 function payday(s: GameState, p: Player) {
   p.monthsPlayed += MONTHS_PER_TURN;
   if (p.ring === 'large') {
-    p.cash += p.largeIncome * MONTHS_PER_TURN;
-    const placed = largePortfolioIncome(s, p) * MONTHS_PER_TURN;
+    ensureStructures(s, p);
+    const M = MONTHS_PER_TURN;
+    const plan = payPlan(s, p);
+    const h = p.holdingCo;
+    p.cash += plan.personal * M;
+    if (h) h.cash += (plan.holdingIn - plan.salaryGross - plan.divGross - plan.reserveTax) * M;
+    if (p.sci) p.sci.cash += plan.sciKept * M;
+    const placed = largePortfolioIncome(s, p) * M;
     p.cash += placed;
-    const life = (p.largeLifestyle ?? 0) * MONTHS_PER_TURN;
+    const life = (p.largeLifestyle ?? 0) * M;
     let credits = 0;
-    for (let m = 0; m < MONTHS_PER_TURN; m++) {
+    for (let m = 0; m < M; m++) {
       for (const d of p.debts.slice()) {
         if (!d.large) continue;
         const { newBal, paid } = amortize(d.balance, d.payment, d.annualRate);
-        credits += paid;
+        if (h && d.id === 'pret-pro') h.cash -= paid; else credits += paid;
         if (d.kind === 'joueur' && d.creditorId) { const c = playerById(s, d.creditorId); if (c) c.cash += paid; }
         d.balance = newBal;
         if (d.balance < 1) {
@@ -495,8 +503,20 @@ function payday(s: GameState, p: Player) {
         }
       }
     }
-    log(s, `${p.name} touche 3 mois de rente : ${fmt(p.largeIncome * MONTHS_PER_TURN)}${placed > 0 ? `, plus ${fmt(placed)} de dividendes et d'intérêts nets` : ''}${life > 0 ? `, et paie ${fmt(life)} de train de vie` : ''}${credits > 0 ? `, plus ${fmt(credits)} de crédits` : ''}.`, p.id);
-    largeCharge(s, p, round(life + credits), credits > 0 ? 'Train de vie et crédits' : 'Train de vie');
+    if (h) h.cash = round(h.cash);
+    if (p.sci) p.sci.cash = round(p.sci.cash);
+    // La holding ne couvre pas son prêt : le joueur complète en compte courant.
+    let topUp = 0;
+    if (h && h.cash < 0) { topUp = -h.cash; h.cca += topUp; h.cash = 0; }
+    const parts = [
+      h ? `salaire et dividendes nets ${fmt((plan.salaryGross - plan.salaryTax + plan.divGross - plan.divTax) * M)}` : '',
+      h && plan.reserve > 0 ? `${fmt(plan.reserve * M)} mis en réserve dans la holding` : '',
+      p.sci ? `${fmt((plan.payoutGross - plan.payoutTax) * M)} versés par la SCI${plan.sciKept > 0 ? ` (${fmt(plan.sciKept * M)} gardés)` : ''}` : '',
+      plan.other !== 0 ? `${fmt(plan.other * M)} d'autres revenus` : '',
+      placed > 0 ? `${fmt(placed)} de dividendes et d'intérêts nets` : '',
+    ].filter(Boolean);
+    log(s, `${p.name} encaisse le trimestre (rente ${fmt(p.largeIncome * M)}) : ${parts.join(', ')}${plan.taxes > 0 ? `. Impôts : ${fmt(plan.taxes * M)}` : ''}${life > 0 ? `. Train de vie : ${fmt(life)}` : ''}${credits > 0 ? `, crédits : ${fmt(credits)}` : ''}${topUp > 0 ? `. La holding ne couvre pas son prêt : ${fmt(topUp)} apportés en compte courant` : ''}.`, p.id);
+    largeCharge(s, p, round(life + credits + topUp), credits > 0 || topUp > 0 ? 'Train de vie et crédits' : 'Train de vie');
     return;
   }
   let total = 0;
@@ -628,6 +648,7 @@ export function enterLarge(s: GameState, p: Player, passiveNet: number) {
   p.charityTurns = 0;
   p.largeDice = 2;
   s.offers = s.offers.filter((o) => o.from !== p.id && o.to !== p.id);
+  ensureStructures(s, p);
   log(s, first
     ? `🚀 ${p.name} est libre financièrement ! Ses revenus passifs (${fmt(passiveNet)}) couvrent ses dépenses. Il ou elle rejoint le Grand Large et lève ${fmt(bonus)} auprès d'investisseurs. Train de vie : ${fmt(p.largeLifestyle)} par mois.`
     : `🚀 ${p.name} s'échappe de nouveau du Manège. Échaudés, les investisseurs ne mettent que ${fmt(bonus)} sur la table.`, p.id, 'good');
@@ -1284,6 +1305,7 @@ export function settleLarge(s: GameState, p: Player) {
   const liq = liquidWealth(s, p);
   const taken = liq > 0 ? takeLiquid(s, p, Math.min(1, need / liq)) : 0;
   p.cash = round(taken - need + p.cash);
+  if (p.cash < 0) emergencyDraw(s, p);
   if (p.cash >= 0) return;
   type Sale = { price: number; run: () => void };
   const sales: Sale[] = [];
@@ -1298,57 +1320,105 @@ export function settleLarge(s: GameState, p: Player) {
     if (o !== p.id || cell.cashWin) continue;
     sales.push({ price: round(cell.cost * shareOf(s, +i) * FIRE_SALE), run: () => sellLargeAsset(s, p, 'business', i, true) });
   }
+  for (const st of p.sciStakes ?? []) {
+    const q = largeAssetQuote(s, p, 'stake', st.owner, true);
+    if (q) sales.push({ price: q.price, run: () => sellLargeAsset(s, p, 'stake', st.owner, true) });
+  }
   sales.sort((a, b) => a.price - b.price);
   for (const sale of sales) {
     if (p.cash >= 0) break;
     sale.run();
+    emergencyDraw(s, p);
   }
   if (p.cash < 0) relapse(s, p, 'Découvert');
 }
 
 /** Prix de revente d'un actif depuis le Grand Large (forcée ou non) et la rente qu'il rapporte. */
-export function largeAssetQuote(s: GameState, p: Player, what: 'property' | 'company' | 'business' | 'small', id: string, forced = false): { name: string; price: number; flow: number } | null {
+export function largeAssetQuote(s: GameState, p: Player, what: LargeAssetKind, id: string, forced = false): { name: string; price: number; flow: number } | null {
+  // Revente volontaire : le prix suit la conjoncture (de 63 % en récession à 108 % en surchauffe). Vente forcée : moitié prix.
+  const f = forced ? FIRE_SALE : valueFactor(s);
   if (what === 'property') {
     const pr = p.properties.find((x) => x.id === id);
     if (!pr) return null;
-    return { name: pr.name, price: quoteSale(s, pr, forced ? PROPERTY_FIRE_SALE : 1 - PROPERTY_SALE_FEES).net, flow: Math.max(0, round(propertyFlow(pr))) };
+    const factor = forced ? PROPERTY_FIRE_SALE : 1 - PROPERTY_SALE_FEES;
+    return { name: pr.name, price: p.sci ? sciPropertyQuote(s, p, pr, factor).net : quoteSale(s, pr, factor).net, flow: propFlow(pr) };
   }
   if (what === 'company') {
     const b = p.businesses.find((x) => x.id === id);
     if (!b) return null;
-    return { name: b.name, price: round(b.invested * (forced ? FIRE_SALE : LARGE_RESALE)), flow: Math.max(0, round(b.cashflow * (1 - PFU))) };
+    return { name: b.name, price: round(b.invested * f), flow: companyFlow(b.cashflow) };
   }
   if (what === 'small') {
     const a = (p.largeSmall ?? []).find((x) => x.uid === id);
     if (!a) return null;
-    return { name: a.name, price: round(a.cost * (forced ? FIRE_SALE : LARGE_RESALE)), flow: a.cashflow };
+    return { name: a.name, price: round(a.cost * f), flow: a.cashflow };
+  }
+  if (what === 'stake') {
+    const st = (p.sciStakes ?? []).find((x) => x.owner === id);
+    const o = playerById(s, id);
+    if (!st || !o) return null;
+    return { name: `Parts de la SCI de ${o.name}`, price: Math.max(0, round(stakePrice(s, o, st.share) * (forced ? FIRE_SALE : RESALE_STAKE))), flow: st.flow };
   }
   const i = +id;
   if (s.largeOwners[i] !== p.id) return null;
   const cell = LARGE[i] as LargeBusiness;
   if (cell.cashWin) return null;
   const share = shareOf(s, i);
-  return { name: cell.name, price: round(cell.cost * share * (forced ? FIRE_SALE : LARGE_RESALE)), flow: round(cell.cashflow * share) };
+  return { name: cell.name, price: round(cell.cost * share * f), flow: round(cell.cashflow * share) };
 }
 
 /** Revend un actif depuis le Grand Large : le prix va en trésorerie, la rente qu'il rapportait disparaît. */
-function sellLargeAsset(s: GameState, p: Player, what: 'property' | 'company' | 'business' | 'small', id: string, forced = false) {
+function sellLargeAsset(s: GameState, p: Player, what: LargeAssetKind, id: string, forced = false) {
   if (p.ring !== 'large') fail('La revente de patrimoine se fait depuis le Grand Large.');
   const q = largeAssetQuote(s, p, what, id, forced) ?? fail('Bien introuvable.');
-  if (!forced && q.price < 0 && p.cash < -q.price) fail(`Le crédit dépasse le prix de vente : il manque ${fmt(-q.price)} pour solder.`);
-  if (what === 'property') p.properties = p.properties.filter((x) => x.id !== id);
-  else if (what === 'company') p.businesses = p.businesses.filter((x) => x.id !== id);
+  if (what === 'property' && p.sci) {
+    // Bien de la SCI : le produit est partagé entre les associés, la part du joueur reste dans la SCI.
+    const sci = p.sci;
+    if (!forced && q.price < 0 && sci.cash + p.cash < -q.price) fail(`Le crédit dépasse le prix de vente : il manque ${fmt(-q.price)} pour solder.`);
+    const before = sciOutside(s, p);
+    p.properties = p.properties.filter((x) => x.id !== id);
+    let mine = q.price;
+    if (q.price > 0) {
+      for (const o of s.players) for (const st of o.sciStakes ?? []) {
+        if (st.owner !== p.id) continue;
+        const part = round(q.price * st.share);
+        ensureHolding(s, o).cash += part;
+        mine -= part;
+      }
+      mine -= round(q.price * sci.ext);
+    }
+    sci.cash = round(sci.cash + mine);
+    if (sci.cash < 0) { p.cash += sci.cash; sci.cash = 0; }
+    sciFlowChanged(s, p, -q.flow);
+    if (!forced) emergencyDraw(s, p);
+    log(s, `${forced ? '🔨' : '💼'} ${p.name} ${forced ? 'vend en urgence' : 'revend'} « ${q.name} » : ${fmt(mine)} pour sa SCI${before > 0 ? ` (le reste aux associés)` : ''}, −${fmt(round(q.flow * (1 - before)))} de rente par mois.`, p.id, forced ? 'bad' : undefined);
+    return;
+  }
+  if (what === 'stake') {
+    // Les parts sont reprises par un investisseur extérieur.
+    const st = (p.sciStakes ?? []).find((x) => x.owner === id)!;
+    const o = playerById(s, id)!;
+    p.sciStakes = (p.sciStakes ?? []).filter((x) => x !== st);
+    if (o.sci) o.sci.ext = Math.min(1, o.sci.ext + st.share);
+  } else if (what === 'property') {
+    if (!forced && q.price < 0 && p.cash < -q.price) fail(`Le crédit dépasse le prix de vente : il manque ${fmt(-q.price)} pour solder.`);
+    p.properties = p.properties.filter((x) => x.id !== id);
+  } else if (what === 'company') p.businesses = p.businesses.filter((x) => x.id !== id);
   else if (what === 'small') p.largeSmall = (p.largeSmall ?? []).filter((x) => x.uid !== id);
   else { delete s.largeOwners[+id]; if (s.largeShares) delete s.largeShares[+id]; }
-  p.cash = round(p.cash + q.price);
+  if (what === 'property') p.cash = round(p.cash + q.price);
+  else ensureHolding(s, p).cash += q.price;
   p.largeIncome = round(p.largeIncome - q.flow);
+  const where = what === 'property' ? '' : ' (versés à la holding)';
   log(s, forced
-    ? `🔨 ${p.name} vend « ${q.name} » en urgence pour ${fmt(q.price)} : −${fmt(q.flow)} de rente par mois.`
-    : `💼 ${p.name} revend « ${q.name} » pour ${fmt(q.price)} : −${fmt(q.flow)} de rente par mois.`, p.id, forced ? 'bad' : undefined);
+    ? `🔨 ${p.name} vend « ${q.name} » en urgence pour ${fmt(q.price)}${where} : −${fmt(q.flow)} de rente par mois.`
+    : `💼 ${p.name} revend « ${q.name} » pour ${fmt(q.price)}${where} : −${fmt(q.flow)} de rente par mois.`, p.id, forced ? 'bad' : undefined);
+  if (!forced) emergencyDraw(s, p);
 }
 
 /** Retour au Manège : le joueur reprend son métier, avec ce qui lui reste (immobilier, dettes). */
 function relapse(s: GameState, p: Player, label: string) {
+  dissolveStructures(s, p);
   p.ring = 'manege';
   p.pos = 0;
   p.cash = 0;
@@ -1397,11 +1467,10 @@ function buyLargeBusiness(s: GameState, p: Player, cellIdx: number, wanted?: num
     // OPA : le propriétaire ne peut pas refuser, il encaisse le prix et perd la rente de sa part.
     const share = shareOf(s, cellIdx);
     const price = pd.price ?? opaPrice(cell, share);
-    if (p.cash < price) fail(`Il faut ${fmt(price)}.`);
     const o = playerById(s, pd.owner)!;
     const flow = round(cell.cashflow * share);
-    p.cash -= price;
-    o.cash += price;
+    payInvest(s, p, price);
+    ensureHolding(s, o).cash += price;
     o.largeIncome -= flow;
     p.largeIncome += flow;
     s.largeOwners[cellIdx] = p.id;
@@ -1416,8 +1485,7 @@ function buyLargeBusiness(s: GameState, p: Player, cellIdx: number, wanted?: num
   if (!LARGE_SHARES.includes(target as never) || target <= current) fail('Part invalide.');
   const part = target - current;
   const cost = round(cell.cost * part);
-  if (p.cash < cost) fail(`Il faut ${fmt(cost)}.`);
-  p.cash -= cost;
+  payInvest(s, p, cost);
   s.pending = { kind: 'end' };
   const setShare = () => {
     s.largeOwners[cellIdx] = p.id;
@@ -1434,7 +1502,7 @@ function buyLargeBusiness(s: GameState, p: Player, cellIdx: number, wanted?: num
     }
     setShare();
     if (cell.cashWin) {
-      p.cash += cell.cashWin;
+      ensureHolding(s, p).cash += cell.cashWin;
       log(s, `🎲 ${p.name} fait ${d} : la start-up est rachetée, +${fmt(cell.cashWin)} !`, p.id, 'good');
     } else {
       p.largeIncome += cell.cashflow;
@@ -1456,8 +1524,7 @@ function buyLargeBusiness(s: GameState, p: Player, cellIdx: number, wanted?: num
 function buySmallAffair(s: GameState, p: Player) {
   const pd = s.pending as Extract<GameState['pending'], { kind: 'large_business' }>;
   const a = LARGE_SMALL.find((x) => x.id === pd.alt) ?? fail('Pas de petite affaire proposée.');
-  if (p.cash < a.cost) fail(`Il faut ${fmt(a.cost)}.`);
-  p.cash -= a.cost;
+  payInvest(s, p, a.cost);
   p.largeSmall = [...(p.largeSmall ?? []), { uid: `sa${s.seq}`, ...a }];
   p.largeIncome += a.cashflow;
   s.pending = { kind: 'end' };
@@ -1468,6 +1535,8 @@ function buySmallAffair(s: GameState, p: Player) {
 function buyDream(s: GameState, p: Player, cellIdx: number) {
   const cell = LARGE[cellIdx] as LargeDreamCell;
   const cost = dreamCost(s, p);
+  if (p.cash + structNet(p) < cost) fail(`Votre projet coûte ${fmt(cost)}.`);
+  if (p.cash < cost) drawFromStructures(s, p, cost - p.cash, 'pour financer son projet de vie');
   if (p.cash < cost) fail(`Votre projet coûte ${fmt(cost)}.`);
   p.cash -= cost;
   p.dreamBought = true;
@@ -1482,12 +1551,211 @@ function borrowPro(s: GameState, p: Player, amount: number) {
   let d = p.debts.find((x) => x.id === 'pret-pro');
   const newBal = (d?.balance ?? 0) + amt;
   const newPay = round(payment(newBal, PRO_RATE, PRO_MONTHS));
-  if (newPay - (d?.payment ?? 0) > proCapacity(p)) fail(`La banque refuse : vos mensualités dépasseraient 40 % de votre rente (encore ${fmt(proCapacity(p))} par mois possibles).`);
-  if (!d) { d = { id: 'pret-pro', label: 'Prêt professionnel', kind: 'pro', balance: 0, payment: 0, annualRate: PRO_RATE, large: true }; p.debts.push(d); }
+  if (newPay - (d?.payment ?? 0) > proCapacity(p)) fail(`La banque refuse : vos mensualités dépasseraient ${Math.round(proRatio(p) * 100)} % de votre rente (encore ${fmt(proCapacity(p))} par mois possibles). Plus de salaire rassure la banque.`);
+  if (!d) { d = { id: 'pret-pro', label: 'Prêt professionnel (holding)', kind: 'pro', balance: 0, payment: 0, annualRate: PRO_RATE, large: true }; p.debts.push(d); }
   d.balance = newBal;
   d.payment = newPay;
-  p.cash += amt;
-  log(s, `🏦 ${p.name} emprunte ${fmt(amt)} (prêt professionnel à 6 % sur 7 ans, ${fmt(newPay)} par mois au total).`, p.id);
+  ensureHolding(s, p).cash += amt;
+  log(s, `🏦 La holding de ${p.name} emprunte ${fmt(amt)} (prêt professionnel à 6 % sur 7 ans, ${fmt(newPay)} par mois au total, remboursés par la holding).`, p.id);
+}
+
+// ---------------------------------------------------------------- holding et SCI du Grand Large
+
+export type LargeAssetKind = 'property' | 'company' | 'business' | 'small' | 'stake';
+/** Revente volontaire de parts de SCI à un investisseur extérieur : 90 % de leur valeur. */
+export const RESALE_STAKE = 0.9;
+
+/** Crée la holding au besoin (au premier actif ou au premier prêt). */
+export function ensureHolding(s: GameState, p: Player) {
+  if (!p.holdingCo) {
+    p.holdingCo = newHolding();
+    if (p.ring === 'large') log(s, `🏛️ ${p.name} crée sa holding : elle détient les entreprises et lui verse un salaire et des dividendes (réglages dans l'onglet Holding).`, p.id, 'info');
+  }
+  return p.holdingCo;
+}
+
+/** À l'arrivée sur le Grand Large (et à chaque paie) : holding si le joueur a des entreprises, SCI s'il a de l'immobilier. */
+function ensureStructures(s: GameState, p: Player) {
+  if (hasHoldingAssets(s, p)) ensureHolding(s, p);
+  if (!p.sci && p.properties.length) {
+    p.sci = newSci();
+    log(s, `🏠 ${p.name} loge son immobilier dans une SCI à l'impôt sur le revenu : elle encaisse les loyers et lui en verse ${p.sci.payout} %.`, p.id, 'info');
+  }
+}
+
+/** Retour au Manège : la holding et la SCI sont dissoutes, les parts croisées rachetées par des investisseurs. */
+function dissolveStructures(s: GameState, p: Player) {
+  for (const st of p.sciStakes ?? []) {
+    const o = playerById(s, st.owner);
+    if (o?.sci) o.sci.ext = Math.min(1, o.sci.ext + st.share);
+  }
+  p.sciStakes = undefined;
+  // Les associés de sa SCI sont remboursés par un investisseur, au prix du marché.
+  for (const q of s.players) {
+    const st = (q.sciStakes ?? []).find((x) => x.owner === p.id);
+    if (!st) continue;
+    const price = Math.max(0, round(stakePrice(s, p, st.share) * RESALE_STAKE));
+    q.sciStakes = q.sciStakes!.filter((x) => x !== st);
+    q.largeIncome = round(q.largeIncome - st.flow);
+    if (q.ring === 'large') ensureHolding(s, q).cash += price; else q.cash += price;
+    log(s, `🔑 La SCI de ${p.name} est dissoute : ${q.name} revend ses parts ${fmt(price)} à un investisseur (−${fmt(st.flow)} de rente par mois).`, q.id);
+  }
+  p.holdingCo = undefined;
+  p.sci = undefined;
+}
+
+/**
+ * Paie un investissement : la trésorerie de la holding d'abord, puis celle du joueur, apportée en compte courant
+ * (il la reprendra sans impôt).
+ */
+function payInvest(s: GameState, p: Player, cost: number) {
+  const h = ensureHolding(s, p);
+  const fromH = Math.min(Math.max(0, h.cash), cost);
+  // Trésorerie de groupe : la SCI avance ses liquidités à la holding, sans impôt.
+  const fromSci = Math.min(Math.max(0, p.sci?.cash ?? 0), cost - fromH);
+  const rest = cost - fromH - fromSci;
+  if (rest > Math.max(0, p.cash)) fail(`Il faut ${fmt(cost)} : vos sociétés ont ${fmt(fromH + fromSci)} et votre trésorerie ${fmt(Math.max(0, p.cash))}.`);
+  h.cash = round(h.cash - fromH);
+  if (p.sci && fromSci) p.sci.cash = round(p.sci.cash - fromSci);
+  p.cash = round(p.cash - rest);
+  h.cca = round(h.cca + rest);
+}
+
+/** Sort de l'argent d'une structure : compte courant d'abord (sans impôt), puis dividende (imposé). Renvoie le net reçu. */
+function drawFrom(p: Player, from: 'holding' | 'sci', wantedNet: number): { net: number; tax: number } {
+  const st = from === 'holding' ? p.holdingCo : p.sci;
+  if (!st || st.cash <= 0 || wantedNet <= 0) return { net: 0, tax: 0 };
+  const free = Math.min(st.cca, st.cash, wantedNet);
+  st.cash -= free; st.cca -= free;
+  const rate = drawRate(p, from);
+  const taxedNet = Math.min(wantedNet - free, st.cash * (1 - rate));
+  const gross = rate > 0 ? taxedNet / (1 - rate) : taxedNet;
+  st.cash = round(st.cash - gross);
+  st.cca = round(st.cca);
+  const net = round(free + taxedNet);
+  p.cash = round(p.cash + net);
+  return { net, tax: round(gross - taxedNet) };
+}
+
+/** Tire de quoi payer sur la holding puis la SCI. */
+function drawFromStructures(s: GameState, p: Player, need: number, why: string) {
+  let net = 0, tax = 0;
+  for (const from of ['holding', 'sci'] as const) {
+    if (net >= need) break;
+    const r = drawFrom(p, from, need - net);
+    net += r.net; tax += r.tax;
+  }
+  if (net > 0) log(s, `🏛️ ${p.name} se verse ${fmt(net)} depuis ses sociétés ${why}${tax > 0 ? ` (impôt ${fmt(tax)})` : ' (compte courant, sans impôt)'}.`, p.id);
+}
+
+/** Découvert sur le Grand Large : les sociétés renflouent le joueur avant toute vente forcée. */
+function emergencyDraw(s: GameState, p: Player) {
+  if (p.cash < 0) drawFromStructures(s, p, -p.cash, 'pour couvrir son découvert');
+}
+
+/** Les loyers nets de la SCI changent : la rente du joueur et celle de ses associés suivent leurs parts. */
+function sciFlowChanged(s: GameState, owner: Player, delta: number) {
+  owner.largeIncome = round(owner.largeIncome + delta * (1 - (owner.sci?.ext ?? 0)));
+  const gross = sciGross(owner);
+  for (const q of s.players) for (const st of q.sciStakes ?? []) {
+    if (st.owner !== owner.id) continue;
+    const nf = round(st.share * gross);
+    const d = nf - st.flow;
+    st.flow = nf;
+    q.largeIncome = round(q.largeIncome + d);
+    owner.largeIncome = round(owner.largeIncome - d);
+  }
+}
+
+function structAction(s: GameState, p: Player, a: Extract<Action, { type: 'holding_mix' | 'struct_cash' | 'sci_config' | 'sci_repay' | 'sci_buy' }>) {
+  if (p.ring !== 'large') fail('La holding et la SCI se gèrent sur le Grand Large.');
+  switch (a.type) {
+    case 'holding_mix': {
+      const h = p.holdingCo ?? fail('Vous n\'avez pas encore de holding.');
+      const sal = Math.round(a.salary), div = Math.round(a.dividends);
+      if (!(sal >= 0 && div >= 0 && sal + div <= 100)) fail('Répartition invalide : le salaire et les dividendes ne dépassent pas 100 %.');
+      h.salary = sal; h.dividends = div;
+      log(s, `🏛️ ${p.name} se rémunère désormais à ${sal} % en salaire, ${div} % en dividendes, et garde ${100 - sal - div} % en réserve.`, p.id);
+      return;
+    }
+    case 'struct_cash': {
+      const st = (a.from === 'holding' ? p.holdingCo : p.sci) ?? fail('Cette société n\'existe pas.');
+      const label = a.from === 'holding' ? 'sa holding' : 'sa SCI';
+      const amt = Math.round(a.amount);
+      if (amt === 0) fail('Montant invalide.');
+      if (amt < 0) {
+        if (-amt > p.cash) fail('Pas assez de trésorerie personnelle.');
+        p.cash -= -amt; st.cash += -amt; st.cca += -amt;
+        log(s, `${p.name} apporte ${fmt(-amt)} à ${label} en compte courant (récupérables sans impôt).`, p.id);
+        return;
+      }
+      if (amt > st.cash) fail(`La trésorerie de ${label.slice(3)} n'a que ${fmt(st.cash)}.`);
+      const free = Math.min(st.cca, amt);
+      const rate = drawRate(p, a.from);
+      const tax = round((amt - free) * rate);
+      st.cash -= amt; st.cca -= free;
+      p.cash += amt - tax;
+      log(s, `${p.name} se verse ${fmt(amt - tax)} depuis ${label}${free > 0 ? ` (dont ${fmt(free)} de compte courant, sans impôt)` : ''}${tax > 0 ? `, impôt ${fmt(tax)}` : ''}.`, p.id);
+      return;
+    }
+    case 'sci_config': {
+      const sci = p.sci ?? fail('Vous n\'avez pas de SCI.');
+      if (a.regime === 'is' && sci.regime !== 'is') {
+        sci.regime = 'is';
+        log(s, `🏠 ${p.name} fait opter sa SCI pour l'impôt sur les sociétés (irrévocable) : presque plus d'impôt sur les loyers, mais versements et plus-values taxés.`, p.id);
+      }
+      if (a.payout !== undefined) {
+        const v = Math.round(a.payout);
+        if (!(v >= 0 && v <= 100)) fail('Versement entre 0 et 100 %.');
+        sci.payout = v;
+      }
+      if (a.forSale !== undefined) {
+        const v = Math.round(a.forSale);
+        if (!(v >= 0 && v <= SCI_MAX_OPEN)) fail(`Vous pouvez ouvrir au plus ${SCI_MAX_OPEN} % de votre SCI.`);
+        if (v / 100 < sciOutside(s, p) - 1e-9) fail('Des associés détiennent déjà plus que cela.');
+        if (v !== sci.forSale) log(s, v > 0 ? `🔑 ${p.name} ouvre ${v} % de sa SCI aux autres joueurs.` : `🔑 ${p.name} ferme sa SCI aux nouveaux associés.`, p.id);
+        sci.forSale = v;
+      }
+      return;
+    }
+    case 'sci_repay': {
+      const sci = p.sci ?? fail('Vous n\'avez pas de SCI.');
+      const pr = p.properties.find((x) => x.id === a.propertyId) ?? fail('Bien inconnu.');
+      if (pr.loanBalance <= 0) fail('Ce bien n\'a plus de crédit.');
+      const cost = round(pr.loanBalance * 1.03);
+      const fromSci = Math.min(Math.max(0, sci.cash), cost);
+      const rest = cost - fromSci;
+      if (rest > Math.max(0, p.cash)) fail(`Il faut ${fmt(cost)} (pénalités de 3 % incluses) : la SCI a ${fmt(Math.max(0, sci.cash))} et vous ${fmt(Math.max(0, p.cash))}.`);
+      sci.cash -= fromSci; p.cash -= rest; sci.cca += rest;
+      const before = propFlow(pr);
+      pr.loanBalance = 0; pr.loanPayment = 0;
+      const gain = propFlow(pr) - before;
+      sciFlowChanged(s, p, gain);
+      log(s, `🏠 La SCI de ${p.name} solde le crédit de « ${pr.name} » (${fmt(cost)}) : +${fmt(gain)} de loyers nets par mois.`, p.id, 'good');
+      return;
+    }
+    case 'sci_buy': {
+      const o = playerById(s, a.owner) ?? fail('Joueur inconnu.');
+      if (o.id === p.id) fail('C\'est déjà votre SCI.');
+      const osci = o.ring === 'large' && o.properties.length ? o.sci : undefined;
+      if (!osci) return fail(`${o.name} n'a pas de SCI sur le Grand Large.`);
+      if (!SCI_STEPS.includes(a.share as never)) fail('Part invalide.');
+      if (sciOutside(s, o) + a.share > osci.forSale / 100 + 1e-9) fail(`${o.name} n'ouvre que ${osci.forSale} % de sa SCI, et il n'en reste pas autant.`);
+      const price = stakePrice(s, o, a.share);
+      if (price <= 0) fail('Les crédits dépassent la valeur des biens : ces parts ne valent rien.');
+      const fees = round(price * STRUCT_TAX.cession);
+      payInvest(s, p, price + fees);
+      o.cash += price;
+      const flow = round(sciGross(o) * a.share);
+      const st = (p.sciStakes ??= []).find((x) => x.owner === o.id);
+      if (st) { st.share = round((st.share + a.share) * 100) / 100; st.flow += flow; st.paid += price + fees; }
+      else p.sciStakes.push({ owner: o.id, share: a.share, flow, paid: price + fees });
+      p.largeIncome += flow;
+      o.largeIncome -= flow;
+      log(s, `🔑 La holding de ${p.name} achète ${Math.round(a.share * 100)} % de la SCI de ${o.name} pour ${fmt(price)} (+${fmt(fees)} de droits) : +${fmt(flow)} de loyers par mois. ${o.name} encaisse ${fmt(price)}.`, p.id, 'good');
+      return;
+    }
+  }
 }
 
 // ---------------------------------------------------------------- actions libres
@@ -1570,7 +1838,7 @@ function freeAction(s: GameState, p: Player, a: Action) {
     }
     case 'repay': {
       const amt = Math.round(a.amount);
-      if (amt <= 0 || amt > p.cash) fail('Montant invalide.');
+      if (amt <= 0 || (amt > p.cash && !(a.debtId === 'pret-pro' && p.holdingCo))) fail('Montant invalide.');
       if (a.debtId.startsWith('prop:')) {
         const pr = p.properties.find((x) => x.id === a.debtId.slice(5)) ?? fail('Bien inconnu.');
         const pay = Math.min(amt, pr.loanBalance);
@@ -1584,6 +1852,17 @@ function freeAction(s: GameState, p: Player, a: Action) {
         return;
       }
       const d = p.debts.find((x) => x.id === a.debtId) ?? fail('Dette inconnue.');
+      if (d.id === 'pret-pro' && p.holdingCo) {
+        // Le prêt de la holding se rembourse avec sa trésorerie, complétée par un apport du joueur.
+        const pay = Math.min(Math.round(a.amount), d.balance);
+        if (pay <= 0) fail('Montant invalide.');
+        const wasPay = d.payment;
+        payInvest(s, p, pay);
+        p.cash += pay; // payDebt reprend le montant sur la trésorerie
+        payDebt(s, p, d, pay);
+        log(s, `La holding de ${p.name} rembourse ${fmt(pay)} de son prêt (${fmt(wasPay - (p.debts.includes(d) ? d.payment : 0))} de mensualité en moins).`, p.id);
+        return;
+      }
       const pay = Math.min(amt, d.balance);
       const ira = d.kind === 'immo_rp' ? round(pay * 0.03) : 0;
       if (pay + ira > p.cash) fail('Pas assez de trésorerie.');
@@ -1594,6 +1873,12 @@ function freeAction(s: GameState, p: Player, a: Action) {
     }
     case 'large_sell':
       return sellLargeAsset(s, p, a.what, a.id);
+    case 'holding_mix':
+    case 'struct_cash':
+    case 'sci_config':
+    case 'sci_repay':
+    case 'sci_buy':
+      return structAction(s, p, a);
     case 'toggle_insurance':
       p.insurance = !p.insurance;
       log(s, `${p.name} ${p.insurance ? 'souscrit' : 'résilie'} la prévoyance.`, p.id);
@@ -1667,13 +1952,13 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
     case 'large_business': {
       const cell = LARGE[pd.cell] as LargeBusiness;
       if (pd.owner) {
-        if (smart && p.cash >= (pd.price ?? opaPrice(cell)) * 1.2) return tryRun({ type: 'buy' });
-        if (smart && pd.alt && p.cash - (p.largeLifestyle ?? 0) * 6 >= LARGE_SMALL.find((x) => x.id === pd.alt)!.cost) return tryRun({ type: 'buy', alt: true });
+        if (smart && investable(p) >= (pd.price ?? opaPrice(cell)) * 1.2) return tryRun({ type: 'buy' });
+        if (smart && pd.alt && investable(p) - (p.largeLifestyle ?? 0) * 6 >= LARGE_SMALL.find((x) => x.id === pd.alt)!.cost) return tryRun({ type: 'buy', alt: true });
         return tryRun({ type: 'pass' });
       }
       if (!smart) return tryRun({ type: 'pass' });
       const reserve = (p.largeLifestyle ?? 0) * 6;
-      const free = () => p.cash - reserve;
+      const free = () => investable(p) - reserve;
       if (!pd.closed) {
         const current = s.largeOwners[pd.cell] === p.id ? shareOf(s, pd.cell) : 0;
         if (cell.dice) {
@@ -1700,7 +1985,7 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
       return tryRun({ type: 'pass' });
     }
     case 'large_dream':
-      if (p.cash >= dreamCost(s, p)) return tryRun({ type: 'buy' });
+      if (p.cash + structNet(p) >= dreamCost(s, p)) return tryRun({ type: 'buy' });
       return tryRun({ type: 'pass' });
     case 'end': {
       if (smart) {
@@ -1715,6 +2000,7 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
             .sort((a, b) => a.q.flow / a.q.price - b.q.flow / b.q.price);
           for (const x of props) { if (p.cash >= 0) break; tryRun({ type: 'large_sell', what: 'property', id: x.pr.id }); }
         }
+        if (p.ring === 'large') botStructures(s, p, tryRun);
         // Trésorerie qui dort : une partie part en SCPI.
         if (p.ring === 'manege' && p.cash > 25000) {
           const qty = Math.floor(((p.cash - 15000) * 0.5) / s.economy.prices.SCPI);
@@ -1722,6 +2008,33 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
         }
       }
       return tryRun({ type: 'end_turn' });
+    }
+  }
+}
+
+/** Robot du Grand Large : se verse de quoi vivre, investit dans les SCI ouvertes des autres. */
+function botStructures(s: GameState, p: Player, tryRun: (a: Action) => boolean) {
+  const life = (p.largeLifestyle ?? 0) * MONTHS_PER_TURN;
+  // Rémunération au plus juste : de quoi couvrir le train de vie, le reste dort dans la holding (peu imposée) pour investir.
+  const h = p.holdingCo;
+  if (h) {
+    const plan = payPlan(s, p);
+    if (plan.profit > 0) {
+      const salaryNet = plan.salaryGross - plan.salaryTax;
+      const need = (p.largeLifestyle ?? 0) * 1.1 - (plan.personal - salaryNet - (plan.divGross - plan.divTax));
+      const div = Math.min(100 - h.salary, Math.max(0, Math.ceil(((need - salaryNet) / (plan.profit * (1 - STRUCT_TAX.dividends))) * 20) * 5));
+      if (div !== h.dividends) tryRun({ type: 'holding_mix', salary: h.salary, dividends: div });
+    }
+  }
+  // Trésorerie personnelle trop juste pour le prochain trimestre : on se verse le manque.
+  if (p.cash < life && p.holdingCo && p.holdingCo.cash > 0) tryRun({ type: 'struct_cash', from: 'holding', amount: Math.min(p.holdingCo.cash, Math.ceil(life - p.cash)) });
+  if (p.cash < 0 && p.sci && p.sci.cash > 0) tryRun({ type: 'struct_cash', from: 'sci', amount: Math.min(p.sci.cash, -p.cash) });
+  // Parts de SCI d'un autre joueur, si elles rapportent au moins 6 % par an.
+  for (const o of s.players) {
+    if (o.id === p.id || o.ring !== 'large' || !o.sci || !o.sci.forSale) continue;
+    for (const sh of [0.25, 0.1]) {
+      const price = stakePrice(s, o, sh) * (1 + STRUCT_TAX.cession);
+      if (price > 0 && (sciGross(o) * sh * 12) / price >= 0.06 && investable(p) - life * 2 >= price && tryRun({ type: 'sci_buy', owner: o.id, share: sh })) break;
     }
   }
 }

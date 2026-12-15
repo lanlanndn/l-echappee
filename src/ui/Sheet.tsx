@@ -2,11 +2,10 @@ import { useState } from 'preact/hooks';
 import type { Action, GameState, Player } from '../engine/types';
 import { computeSheet, fmt, LIVRET_CAP, INSURANCE_COST, GLI_RATE, payment, CONSO_RATE, CONSO_MONTHS } from '../engine/finance';
 import { professionById } from '../engine/data/professions';
-import { DREAMS, LARGE } from '../engine/data/board';
-import type { LargeBusiness } from '../engine/data/board';
+import { DREAMS } from '../engine/data/board';
 import { listed } from '../engine/data/instruments';
 import { rangeOf } from '../engine/economy';
-import { dreamCost, dreamReady, quoteHoldingSale, FEE, playerById, largeProgress, largeDebtPayment, largeAssetQuote, proCapacity, shareOf, PRO_RATE, PRO_MONTHS } from '../engine/game';
+import { dreamCost, dreamReady, quoteHoldingSale, FEE, playerById, largeProgress, largeDebtPayment } from '../engine/game';
 import { pct } from './hooks';
 import { MarketOverview, StockChart, SERIES, priceSeries, firstPrices } from './StockCharts';
 
@@ -81,7 +80,7 @@ export function Sheet({ s, p, editable, act }: { s: GameState; p: Player; editab
         </table>
       )}
 
-      {editable && p.ring === 'large' && <LargeAssets s={s} p={p} act={act} />}
+      {editable && p.ring === 'large' && <p class="small muted">🏛️ Vos entreprises, votre immobilier, votre rémunération et le prêt professionnel se gèrent dans l'onglet <b>Holding</b>.</p>}
 
       {editable && p.ring === 'manege' && (
         <>
@@ -133,62 +132,6 @@ export function Sheet({ s, p, editable, act }: { s: GameState; p: Player; editab
         </>
       )}
     </div>
-  );
-}
-
-/** Grand Large : revente du patrimoine et prêt professionnel. */
-function LargeAssets({ s, p, act }: { s: GameState; p: Player; act: Act }) {
-  const [amount, setAmount] = useState(20000);
-  type Row = { what: 'property' | 'company' | 'business' | 'small'; id: string; icon: string };
-  const rows: Row[] = [
-    ...p.properties.map((pr) => ({ what: 'property' as const, id: pr.id, icon: '🏠' })),
-    ...p.businesses.map((b) => ({ what: 'company' as const, id: b.id, icon: '🏪' })),
-    ...(p.largeSmall ?? []).map((a) => ({ what: 'small' as const, id: a.uid, icon: a.icon })),
-    ...Object.entries(s.largeOwners).filter(([i, o]) => o === p.id && !(LARGE[+i] as LargeBusiness).cashWin)
-      .map(([i]) => ({ what: 'business' as const, id: i, icon: (LARGE[+i] as LargeBusiness).icon })),
-  ];
-  const amt = Math.round(amount / 1000) * 1000;
-  const debt = p.debts.find((d) => d.id === 'pret-pro');
-  const newPay = payment((debt?.balance ?? 0) + amt, PRO_RATE, PRO_MONTHS) - (debt?.payment ?? 0);
-  return (
-    <>
-      <div class="card col">
-        <h3>💼 Mon patrimoine</h3>
-        <p class="tiny">Revendez pour financer un achat ou un coup dur : immobilier au prix du marché moins 7 % de frais (le crédit restant est soldé), entreprises et petites affaires à 85 %. La rente qu'ils rapportent disparaît.</p>
-        {rows.length === 0 && <p class="small muted">Rien à revendre pour l'instant.</p>}
-        {rows.map((r) => {
-          const q = largeAssetQuote(s, p, r.what, r.id);
-          if (!q) return null;
-          const share = r.what === 'business' ? shareOf(s, +r.id) : 1;
-          return (
-            <div class="row small">
-              <span>{r.icon} {q.name}{share < 1 ? ` (${Math.round(share * 100)} %)` : ''} · {q.flow > 0 ? `+${fmt(q.flow)}/mois` : 'sans rente'}</span>
-              <span class="spacer" />
-              <button class="sm" disabled={q.price < 0 && p.cash < -q.price} onClick={() => { if (confirm(`Revendre « ${q.name} » pour ${fmt(q.price)} ? Votre rente baissera de ${fmt(q.flow)} par mois.`)) act({ type: 'large_sell', what: r.what, id: r.id }); }}>
-                Vendre {fmt(q.price)}
-              </button>
-            </div>
-          );
-        })}
-      </div>
-      <div class="card col">
-        <h3>🏦 Prêt professionnel</h3>
-        <p class="tiny">6 % sur 7 ans. Vos mensualités du Grand Large doivent rester sous 40 % de votre rente : vous pouvez encore ajouter <b>{fmt(proCapacity(p))}</b> par mois. Elles sont payées à chaque paie et déduites de votre progression.</p>
-        <div class="row">
-          <input class="w-num" type="number" step={1000} min={1000} value={amount} onInput={(e) => setAmount(+(e.target as HTMLInputElement).value)} />
-          <button disabled={amt <= 0 || newPay > proCapacity(p)} onClick={() => act({ type: 'borrow', amount })}>Emprunter</button>
-          <span class="tiny">+{fmt(newPay)}/mois</span>
-        </div>
-        {p.debts.filter((d) => d.large).map((d) => (
-          <div class="row small">
-            <span>{d.label} : {fmt(d.balance)} restants, {fmt(d.payment)}/mois</span>
-            <span class="spacer" />
-            <button class="sm" disabled={p.cash < Math.min(10000, d.balance)} onClick={() => act({ type: 'repay', debtId: d.id, amount: Math.min(10000, d.balance) })}>−10 000 €</button>
-            <button class="sm" disabled={p.cash < d.balance} onClick={() => act({ type: 'repay', debtId: d.id, amount: d.balance })}>Tout</button>
-          </div>
-        ))}
-      </div>
-    </>
   );
 }
 

@@ -5,7 +5,8 @@ import { dealById } from '../src/engine/data/cards';
 import { initEconomy, stepEconomy, rangeOf } from '../src/engine/economy';
 import { LARGE, LARGE_SMALL } from '../src/engine/data/board';
 import type { LargeBusiness } from '../src/engine/data/board';
-import type { GameState } from '../src/engine/types';
+import type { GameState, Property } from '../src/engine/types';
+import { payPlan, holdingFlow, sciGross, structNet, STRUCT_TAX, valueFactor } from '../src/engine/structures';
 
 function setup(n = 2, seed = 42): GameState {
   let s = createGame('h', seed);
@@ -212,7 +213,8 @@ describe('audit des règles (12/2026)', () => {
     expect(r.state.largeOwners[0]).toBe('h');
     expect(o2.largeIncome).toBe(3000);
     expect(h2.largeIncome).toBe(3000 + cell.cashflow);
-    expect(o2.cash).toBe(cashO + opaPrice(cell));
+    expect(o2.cash).toBe(cashO);
+    expect(o2.holdingCo!.cash).toBe(opaPrice(cell)); // le prix revient à la holding du vendeur
   });
 
   it('le dernier tour est annoncé et la partie s\'arrête au tour prévu', () => {
@@ -322,7 +324,7 @@ describe('Grand Large : de l\'enjeu (12/2026)', () => {
     expect(h.ring).toBe('large');
   });
 
-  it('à découvert, on a jusqu\'à la fin du tour pour revendre (à 85 %)', () => {
+  it('à découvert, on a jusqu\'à la fin du tour pour revendre (prix selon la conjoncture)', () => {
     const s = setup(2);
     const h = onLarge(s, 2000);
     h.properties = []; h.businesses = [];
@@ -338,7 +340,10 @@ describe('Grand Large : de l\'enjeu (12/2026)', () => {
     const r = applyAction(s, 'h', { type: 'large_sell', what: 'business', id: String(biz) });
     expect(r.error).toBeUndefined();
     const h2 = playerById(r.state, 'h')!;
-    expect(h2.cash).toBe(85_000 - 24_000);
+    // Expansion : 90 % du prix, versés à la holding, qui renfloue aussitôt le joueur (dividende à 10 %).
+    expect(r.state.economy.phase).toBe('expansion');
+    expect(h2.cash).toBe(0);
+    expect(h2.holdingCo!.cash).toBe(Math.round(90_000 - 24_000 / (1 - STRUCT_TAX.dividends)));
     expect(h2.largeIncome).toBe(2000);
   });
 
@@ -352,9 +357,11 @@ describe('Grand Large : de l\'enjeu (12/2026)', () => {
     settleLarge(s, h);
     expect(s.largeOwners[biz]).toBeUndefined();
     expect(h.ring).toBe('large');
-    expect(h.cash).toBe(20_000);
+    // 50 000 € à la holding, dont 30 000 € nets versés au joueur (dividende à 10 %).
+    expect(h.cash).toBe(0);
+    expect(h.holdingCo!.cash).toBe(Math.round(50_000 - 30_000 / (1 - STRUCT_TAX.dividends)));
     s.largeOwners[biz] = 'h';
-    h.cash = -60_000;
+    h.cash = -80_000;
     settleLarge(s, h);
     expect(h.ring).toBe('manege');
     expect(h.cash).toBe(0);
@@ -529,5 +536,157 @@ describe('bourse', () => {
     }
     moves.sort((a, b) => a - b);
     expect(moves[Math.floor(moves.length / 2)]).toBeGreaterThan(0.15);
+  });
+});
+
+describe('holding et SCI du Grand Large (12/2026)', () => {
+  const prop = (id: string, rent = 1500, loanPayment = 500): Property => ({
+    id, cardId: 'x', name: `Immeuble ${id}`, kind: 'immeuble', price: 200_000, purchaseIndex: 1, rent, charges: 300, regime: 'nu', dpe: 'C',
+    loanBalance: 80_000, loanPayment, loanRate: 0.03, insured: false, vacantMonths: 0, banned: false, share: 1,
+  });
+  function bothLarge() {
+    const s = setup(2);
+    const h = playerById(s, 'h')!, o = playerById(s, 'bot-1')!;
+    h.businesses = [{ id: 'b1', name: 'Pressing', invested: 50_000, cashflow: 2000, ring: 'manege' }];
+    h.properties = [prop('p1'), prop('p2')];
+    o.businesses = []; o.properties = [];
+    s.current = s.order.indexOf('h');
+    enterLarge(s, h, 4000);
+    enterLarge(s, o, 3000);
+    return { s, h, o };
+  }
+
+  it('crée la holding et la SCI à l\'arrivée, et répartit la rente', () => {
+    const { s, h } = bothLarge();
+    expect(h.holdingCo).toBeDefined();
+    expect(h.sci?.regime).toBe('ir');
+    expect(holdingFlow(s, h)).toBe(1400); // 2 000 € de bénéfice, nets de la flat tax du Manège
+    expect(sciGross(h)).toBe(1400); // 2 × (1 500 − 300 − 500)
+    const plan = payPlan(s, h);
+    expect(plan.other).toBe(4000 - 1400 - 1400);
+    expect(plan.salaryGross).toBe(420); // 30 % de 1 400
+    expect(plan.divGross).toBe(840);
+    expect(plan.reserveTax).toBe(Math.round(140 * STRUCT_TAX.reserve));
+    expect(plan.sciTax).toBe(Math.round(1400 * STRUCT_TAX.sciIr));
+    expect(plan.personal).toBe(plan.other + 420 - Math.round(420 * STRUCT_TAX.salary) + 840 - Math.round(840 * STRUCT_TAX.dividends) + plan.payoutGross);
+    // La progression ne dépend pas de la répartition.
+    expect(largeProgress(h)).toBe(0);
+  });
+
+  it('change la rémunération, et le salaire relève la capacité d\'emprunt', () => {
+    const { s, h } = bothLarge();
+    const cap = proCapacity(h);
+    let r = applyAction(s, 'h', { type: 'holding_mix', salary: 80, dividends: 30 });
+    expect(r.error).toBeDefined();
+    r = applyAction(s, 'h', { type: 'holding_mix', salary: 100, dividends: 0 });
+    expect(r.error).toBeUndefined();
+    expect(proCapacity(playerById(r.state, 'h')!)).toBeGreaterThan(cap);
+    r = applyAction(r.state, 'h', { type: 'borrow', amount: 30_000 });
+    expect(r.error).toBeUndefined();
+    const h2 = playerById(r.state, 'h')!;
+    expect(h2.holdingCo!.cash).toBe(30_000); // le prêt est versé à la holding
+    expect(h2.cash).toBe(h.cash);
+  });
+
+  it('compte courant remboursé sans impôt, puis dividende imposé', () => {
+    const { s, h } = bothLarge();
+    const cash = h.cash;
+    let r = applyAction(s, 'h', { type: 'struct_cash', from: 'holding', amount: -10_000 });
+    let h2 = playerById(r.state, 'h')!;
+    expect(h2.holdingCo!.cca).toBe(10_000);
+    h2.holdingCo!.cash += 10_000; // bénéfices mis en réserve
+    r = applyAction(r.state, 'h', { type: 'struct_cash', from: 'holding', amount: 20_000 });
+    expect(r.error).toBeUndefined();
+    h2 = playerById(r.state, 'h')!;
+    expect(h2.cash).toBe(cash + 10_000 * (1 - STRUCT_TAX.dividends));
+    expect(h2.holdingCo!.cash).toBe(0);
+  });
+
+  it('les achats puisent dans la holding, puis dans la trésorerie (en compte courant)', () => {
+    const { s, h } = bothLarge();
+    const biz = LARGE.findIndex((c) => c.kind === 'business' && c.cost === 100000);
+    h.holdingCo!.cash = 30_000; h.cash = 80_000; h.pos = biz;
+    resolveLarge(s, h);
+    const r = applyAction(s, 'h', { type: 'buy', share: 1 });
+    expect(r.error).toBeUndefined();
+    const h2 = playerById(r.state, 'h')!;
+    expect(h2.holdingCo!.cash).toBe(0);
+    expect(h2.cash).toBe(10_000);
+    expect(h2.holdingCo!.cca).toBe(70_000);
+  });
+
+  it('la revente d\'une entreprise suit la conjoncture', () => {
+    const { s } = bothLarge();
+    s.economy.phase = 'recession';
+    expect(valueFactor(s)).toBeCloseTo(0.63);
+    const r = applyAction(s, 'h', { type: 'large_sell', what: 'company', id: 'b1' });
+    expect(r.error).toBeUndefined();
+    expect(playerById(r.state, 'h')!.holdingCo!.cash).toBe(31_500);
+    s.economy.phase = 'surchauffe';
+    const r2 = applyAction(s, 'h', { type: 'large_sell', what: 'company', id: 'b1' });
+    expect(playerById(r2.state, 'h')!.holdingCo!.cash).toBe(54_000);
+  });
+
+  it('parts de SCI entre joueurs : loyers partagés, vente partagée', () => {
+    const { s } = bothLarge();
+    let r = applyAction(s, 'bot-1', { type: 'sci_buy', owner: 'h', share: 0.25 });
+    expect(r.error).toBeDefined(); // SCI fermée
+    r = applyAction(s, 'h', { type: 'sci_config', forSale: 25 });
+    expect(r.error).toBeUndefined();
+    let st = r.state;
+    const o = playerById(st, 'bot-1')!; o.cash = 200_000;
+    const hBefore = playerById(st, 'h')!;
+    const hIncome = hBefore.largeIncome, hCash = hBefore.cash, oIncome = o.largeIncome;
+    r = applyAction(st, 'bot-1', { type: 'sci_buy', owner: 'h', share: 0.25 });
+    expect(r.error).toBeUndefined();
+    st = r.state;
+    const value = 2 * (200_000 - 80_000);
+    const h2 = playerById(st, 'h')!, o2 = playerById(st, 'bot-1')!;
+    expect(h2.cash).toBe(hCash + value / 4);
+    expect(o2.sciStakes![0]).toMatchObject({ owner: 'h', share: 0.25, flow: 350 });
+    expect(o2.largeIncome).toBe(oIncome + 350);
+    expect(h2.largeIncome).toBe(hIncome - 350);
+    expect(payPlan(st, h2).sciIn).toBe(1050);
+    expect(applyAction(st, 'bot-1', { type: 'sci_buy', owner: 'h', share: 0.1 }).error).toBeDefined(); // plus de parts ouvertes
+    // Le propriétaire vend un immeuble : l'associé touche 25 % du produit dans sa holding et perd 25 % des loyers.
+    const oHolding = o2.holdingCo!.cash;
+    r = applyAction(st, 'h', { type: 'large_sell', what: 'property', id: 'p1' });
+    expect(r.error).toBeUndefined();
+    const h3 = playerById(r.state, 'h')!, o3 = playerById(r.state, 'bot-1')!;
+    expect(o3.sciStakes![0].flow).toBe(175);
+    expect(o3.largeIncome).toBe(oIncome + 175);
+    expect(h3.largeIncome).toBe(hIncome - 350 - 700 * 0.75); // il garde 75 % des loyers perdus
+    expect(o3.holdingCo!.cash - oHolding).toBeGreaterThan(0);
+  });
+
+  it('solder un crédit de la SCI augmente la rente', () => {
+    const { s, h } = bothLarge();
+    const before = h.largeIncome;
+    h.sci!.cash = 100_000;
+    const r = applyAction(s, 'h', { type: 'sci_repay', propertyId: 'p1' });
+    expect(r.error).toBeUndefined();
+    const h2 = playerById(r.state, 'h')!;
+    expect(h2.largeIncome).toBe(before + 500);
+    expect(h2.sci!.cash).toBe(100_000 - 82_400);
+  });
+
+  it('le projet de vie puise dans les sociétés, et le retour au Manège les dissout', () => {
+    const { s, h, o } = bothLarge();
+    h.sci!.forSale = 25;
+    o.cash = 200_000;
+    let r = applyAction(s, 'bot-1', { type: 'sci_buy', owner: 'h', share: 0.1 });
+    expect(r.error).toBeUndefined();
+    const st = r.state;
+    const h2 = playerById(st, 'h')!, o2 = playerById(st, 'bot-1')!;
+    h2.holdingCo!.cash = 100_000;
+    expect(structNet(h2)).toBe(Math.round(100_000 * (1 - STRUCT_TAX.dividends)));
+    // Faillite : la SCI est dissoute, l'associé est remboursé.
+    const oIncome = o2.largeIncome;
+    h2.cash = -10_000_000;
+    settleLarge(st, h2);
+    expect(h2.ring).toBe('manege');
+    expect(h2.holdingCo).toBeUndefined();
+    expect(o2.sciStakes ?? []).toHaveLength(0);
+    expect(o2.largeIncome).toBe(oIncome - 140);
   });
 });

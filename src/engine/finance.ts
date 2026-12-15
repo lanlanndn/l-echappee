@@ -201,6 +201,17 @@ export function computeSheet(p: Player, s: GameState): Sheet {
   }
   if (p.homeValue) assets.push({ label: '🏡 Résidence principale', amount: p.homeValue * eco.reIndex });
   for (const b of p.businesses) assets.push({ label: `🏪 ${b.name}`, amount: b.invested });
+  // Grand Large : trésorerie des sociétés, parts de SCI croisées.
+  if (p.holdingCo?.cash) assets.push({ label: '🏛️ Trésorerie de la holding', amount: p.holdingCo.cash });
+  if (p.sci?.cash) assets.push({ label: '🏠 Trésorerie de la SCI', amount: p.sci.cash });
+  const sciValue = (o: Player) => o.properties.reduce((a, pr) => a + propertyValue(pr, eco.reIndex) - pr.loanBalance, 0);
+  for (const st of p.sciStakes ?? []) {
+    const o = s.players.find((x) => x.id === st.owner);
+    if (o) assets.push({ label: `🔑 ${Math.round(st.share * 100)} % de la SCI de ${o.name}`, amount: st.share * sciValue(o) });
+  }
+  let outside = p.sci?.ext ?? 0;
+  for (const q of s.players) for (const st of q.sciStakes ?? []) if (st.owner === p.id) outside += st.share;
+  if (outside > 0) liabilities.push({ label: 'Parts de votre SCI détenues par d\'autres', amount: outside * sciValue(p) });
   for (const d of p.debts) liabilities.push({ label: d.label, amount: d.balance });
   const netWorth = assets.reduce((a, l) => a + l.amount, 0) - liabilities.reduce((a, l) => a + l.amount, 0);
 
