@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, seatOf, createGame, currentPlayer, waitingFor, autoPlay, playerById, quoteProperty, publicView, takeLiquid, liquidWealth, opaPrice, enterLarge, resolveLarge, lifestyleOf, dreamReady, LARGE_HITS, RELAUNCH_CAPITAL } from '../src/engine/game';
+import { applyAction, seatOf, createGame, currentPlayer, waitingFor, autoPlay, playerById, quoteProperty, publicView, takeLiquid, liquidWealth, opaPrice, enterLarge, resolveLarge, lifestyleOf, dreamReady, LARGE_HITS, RELAUNCH_CAPITAL, settleLarge, shareOf, proCapacity, largeProgress } from '../src/engine/game';
 import { computeSheet, incomeTaxAnnual, payment, isFree } from '../src/engine/finance';
 import { dealById } from '../src/engine/data/cards';
-import { LARGE } from '../src/engine/data/board';
+import { LARGE, LARGE_SMALL } from '../src/engine/data/board';
 import type { LargeBusiness } from '../src/engine/data/board';
 import type { GameState } from '../src/engine/types';
 
@@ -310,9 +310,10 @@ describe('Grand Large : de l\'enjeu (12/2026)', () => {
     expect(s.pending.kind).toBe('large_dream');
   });
 
-  it('un contrôle fiscal coûte 12 mois de rente', () => {
+  it('un contrôle fiscal coûte 8 mois de rente de départ, même si la rente a grandi', () => {
     const s = setup(2);
     const h = onLarge(s, 2000);
+    h.largeIncome = 9000;
     h.cash = 100_000; h.livretA = 0; h.holdings = [];
     h.pos = idx((c) => c.kind === 'controle');
     resolveLarge(s, h);
@@ -320,35 +321,111 @@ describe('Grand Large : de l\'enjeu (12/2026)', () => {
     expect(h.ring).toBe('large');
   });
 
-  it('faute de liquidités, vente des entreprises à moitié prix, puis retour au Manège', () => {
+  it('à découvert, on a jusqu\'à la fin du tour pour revendre (à 85 %)', () => {
     const s = setup(2);
     const h = onLarge(s, 2000);
+    h.properties = []; h.businesses = [];
     const biz = idx((c) => c.kind === 'business' && c.cost === 100000);
     const cell = LARGE[biz] as LargeBusiness;
     s.largeOwners[biz] = 'h';
     h.largeIncome = 2000 + cell.cashflow;
-    // Procès : 18 mois de rente (7 000 €) = 126 000 €. 20 000 € de trésorerie + 50 000 € de vente forcée ne suffisent pas.
-    h.cash = 20_000; h.livretA = 0; h.holdings = [];
-    h.pos = idx((c) => c.kind === 'proces');
+    h.cash = 0; h.livretA = 0; h.holdings = [];
+    h.pos = idx((c) => c.kind === 'proces'); // 12 × 2 000 = 24 000 €
     resolveLarge(s, h);
+    expect(h.cash).toBe(-24_000);
+    expect(s.largeOwners[biz]).toBe('h');
+    const r = applyAction(s, 'h', { type: 'large_sell', what: 'business', id: String(biz) });
+    expect(r.error).toBeUndefined();
+    const h2 = playerById(r.state, 'h')!;
+    expect(h2.cash).toBe(85_000 - 24_000);
+    expect(h2.largeIncome).toBe(2000);
+  });
+
+  it('fin de tour à découvert : vente forcée à moitié prix, puis retour au Manège', () => {
+    const s = setup(2);
+    const h = onLarge(s, 2000);
+    h.properties = []; h.businesses = []; h.livretA = 0; h.holdings = [];
+    const biz = idx((c) => c.kind === 'business' && c.cost === 100000);
+    s.largeOwners[biz] = 'h';
+    h.cash = -30_000;
+    settleLarge(s, h);
     expect(s.largeOwners[biz]).toBeUndefined();
+    expect(h.ring).toBe('large');
+    expect(h.cash).toBe(20_000);
+    s.largeOwners[biz] = 'h';
+    h.cash = -60_000;
+    settleLarge(s, h);
     expect(h.ring).toBe('manege');
     expect(h.cash).toBe(0);
   });
 
-  it('la vente forcée suffit parfois : on reste sur le Grand Large, avec moins de rente', () => {
+  it('participation de 25 %, puis on complète jusqu\'à 100 %', () => {
     const s = setup(2);
     const h = onLarge(s, 2000);
     const biz = idx((c) => c.kind === 'business' && c.cost === 100000);
     const cell = LARGE[biz] as LargeBusiness;
-    s.largeOwners[biz] = 'h';
-    h.largeIncome = 2000 + cell.cashflow;
-    h.cash = 40_000; h.livretA = 0; h.holdings = [];
-    h.pos = idx((c) => c.kind === 'controle'); // 12 × 7 000 = 84 000 €
+    h.cash = 30_000; h.pos = biz;
     resolveLarge(s, h);
-    expect(h.ring).toBe('large');
-    expect(h.largeIncome).toBe(2000);
-    expect(h.cash).toBe(40_000 + 50_000 - 84_000);
+    expect(s.pending.kind).toBe('large_business');
+    let r = applyAction(s, 'h', { type: 'buy', share: 0.25 });
+    expect(r.error).toBeUndefined();
+    let h2 = playerById(r.state, 'h')!;
+    expect(h2.cash).toBe(5_000);
+    expect(h2.largeIncome).toBe(2000 + cell.cashflow / 4);
+    expect(shareOf(r.state, biz)).toBe(0.25);
+    const s2 = r.state;
+    h2.cash = 80_000;
+    resolveLarge(s2, h2);
+    r = applyAction(s2, 'h', { type: 'buy', share: 1 });
+    expect(r.error).toBeUndefined();
+    h2 = playerById(r.state, 'h')!;
+    expect(h2.cash).toBe(5_000);
+    expect(h2.largeIncome).toBe(2000 + cell.cashflow);
+    expect(shareOf(r.state, biz)).toBe(1);
+  });
+
+  it('on peut choisir la petite affaire plutôt que l\'entreprise', () => {
+    const s = setup(2);
+    const h = onLarge(s, 2000);
+    h.cash = 100_000; h.pos = idx((c) => c.kind === 'business');
+    resolveLarge(s, h);
+    const pd = s.pending as Extract<GameState['pending'], { kind: 'large_business' }>;
+    const alt = LARGE_SMALL.find((x) => x.id === pd.alt)!;
+    const r = applyAction(s, 'h', { type: 'buy', alt: true });
+    expect(r.error).toBeUndefined();
+    const h2 = playerById(r.state, 'h')!;
+    expect(h2.cash).toBe(100_000 - alt.cost);
+    expect(h2.largeIncome).toBe(2000 + alt.cashflow);
+    expect(h2.largeSmall).toHaveLength(1);
+  });
+
+  it('prêt professionnel : plafonné à 40 % de la rente, mensualités déduites de la progression', () => {
+    const s = setup(2);
+    const h = onLarge(s, 2000);
+    h.largeIncome = 5000;
+    expect(proCapacity(h)).toBe(2000);
+    expect(applyAction(s, 'h', { type: 'borrow', amount: 200_000 }).error).toMatch(/40 %/);
+    const r = applyAction(s, 'h', { type: 'borrow', amount: 50_000 });
+    expect(r.error).toBeUndefined();
+    const h2 = playerById(r.state, 'h')!;
+    const d = h2.debts.find((x) => x.id === 'pret-pro')!;
+    expect(d.large).toBe(true);
+    expect(largeProgress(h2)).toBe(3000 - d.payment);
+  });
+
+  it('revendre un bien du Manège depuis le Grand Large fait baisser la rente de son loyer net', () => {
+    const s = setup(2);
+    const h = onLarge(s, 2000);
+    h.properties = [{ id: 'pr1', cardId: 'x', name: 'Studio', kind: 'studio', price: 100_000, purchaseIndex: s.economy.reIndex, rent: 700, charges: 100, regime: 'nu', dpe: 'C',
+      loanBalance: 50_000, loanPayment: 400, loanRate: 0.03, insured: false, vacantMonths: 0, banned: false, share: 1 }];
+    const cash = h.cash;
+    const r = applyAction(s, 'h', { type: 'large_sell', what: 'property', id: 'pr1' });
+    expect(r.error).toBeUndefined();
+    const h2 = playerById(r.state, 'h')!;
+    expect(h2.properties).toHaveLength(0);
+    expect(h2.largeIncome).toBe(2000 - 200);
+    expect(h2.cash).toBeGreaterThan(cash + 40_000);
+    expect(h2.cash).toBeLessThan(cash + 50_000);
   });
 
   it('on ne divorce qu\'une fois', () => {
@@ -357,8 +434,8 @@ describe('Grand Large : de l\'enjeu (12/2026)', () => {
     h.cash = 1_000_000; h.livretA = 0; h.holdings = [];
     h.pos = idx((c) => c.kind === 'divorce');
     resolveLarge(s, h);
-    expect(h.cash).toBe(1_000_000 - 30_000);
+    expect(h.cash).toBe(1_000_000 - 20_000);
     resolveLarge(s, h);
-    expect(h.cash).toBe(1_000_000 - 30_000);
+    expect(h.cash).toBe(1_000_000 - 20_000);
   });
 });

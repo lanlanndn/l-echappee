@@ -61,10 +61,26 @@ export const LARGE: LargeCell[] = [
   B('Usine de recyclage', 350000, 15000, '♻️'), D('chalet'),
 ];
 
+/** Petites affaires du Grand Large : piochées à chaque case entreprise, comme alternative plus abordable. */
+export interface SmallAffair { id: string; name: string; cost: number; cashflow: number; icon: string }
+
+export const LARGE_SMALL: SmallAffair[] = [
+  { id: 'foodtruck', name: 'Food-truck en centre-ville', cost: 20000, cashflow: 900, icon: '🚚' },
+  { id: 'distrib', name: 'Distributeurs automatiques', cost: 25000, cashflow: 1100, icon: '🥤' },
+  { id: 'appli', name: 'Application mobile rentable', cost: 28000, cashflow: 1300, icon: '📱' },
+  { id: 'scpi', name: 'Parts de SCPI de bureaux', cost: 30000, cashflow: 1200, icon: '🏬' },
+  { id: 'gite', name: 'Gîte rural', cost: 35000, cashflow: 1600, icon: '🏡' },
+  { id: 'parking', name: 'Parking souterrain de 10 places', cost: 40000, cashflow: 1800, icon: '🅿️' },
+  { id: 'local', name: 'Local commercial loué', cost: 45000, cashflow: 2000, icon: '🏪' },
+  { id: 'soutien', name: 'Franchise de soutien scolaire', cost: 50000, cashflow: 2300, icon: '📚' },
+  { id: 'creche', name: 'Micro-crèche', cost: 55000, cashflow: 2500, icon: '🧸' },
+  { id: 'bornes', name: 'Bornes de recharge électrique', cost: 60000, cashflow: 2700, icon: '🔌' },
+];
+
 export const LARGE_EVENT_INFO: Record<LargeEvent['kind'], { label: string; icon: string; help: string }> = {
   don: { label: 'Mécénat', icon: '🤝', help: 'Donnez 10 % de votre rente mensuelle : vous choisirez ensuite 1, 2 ou 3 dés à chaque tour.' },
-  controle: { label: 'Contrôle fiscal', icon: '🧾', help: 'Redressement et pénalités : 12 mois de rente à payer. Faute de liquidités, vos entreprises sont vendues en urgence à moitié prix, et si cela ne suffit pas, retour au Manège.' },
-  proces: { label: 'Procès', icon: '⚖️', help: 'Un litige commercial tourne mal : 18 mois de rente de dommages et intérêts. Faute de liquidités, vente en urgence de vos entreprises, puis retour au Manège.' },
-  divorce: { label: 'Divorce', icon: '💔', help: 'Prestation compensatoire : 30 mois de rente. Faute de liquidités, vente en urgence de vos entreprises, puis retour au Manège.' },
+  controle: { label: 'Contrôle fiscal', icon: '🧾', help: 'Redressement et pénalités : 8 mois de votre rente de départ. Il vous reste jusqu\'à la fin du tour pour vendre de quoi payer ; sinon, vente forcée, et si cela ne suffit pas, retour au Manège.' },
+  proces: { label: 'Procès', icon: '⚖️', help: 'Un litige commercial tourne mal : 12 mois de votre rente de départ en dommages et intérêts. Il vous reste jusqu\'à la fin du tour pour vendre de quoi payer ; sinon, vente forcée, puis retour au Manège.' },
+  divorce: { label: 'Divorce', icon: '💔', help: 'Prestation compensatoire : 20 mois de votre rente de départ. Il vous reste jusqu\'à la fin du tour pour vendre de quoi payer ; sinon, vente forcée, puis retour au Manège.' },
   krach: { label: 'Krach', icon: '📉', help: 'Krach boursier pour tout le monde : les actions perdent 20 %, les cryptos 40 %.' },
 };

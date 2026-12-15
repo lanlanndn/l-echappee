@@ -5,27 +5,47 @@ import type { Action, ApportChoice, Debt, GameState, Player, Property, Settings 
 import { die, next, shuffle, pick } from './rng';
 import { initEconomy, stepEconomy, PHASES } from './economy';
 import { PROFESSIONS, professionById } from './data/professions';
-import { MANEGE, LARGE, DREAMS } from './data/board';
+import { MANEGE, LARGE, DREAMS, LARGE_SMALL } from './data/board';
 import type { LargeBusiness, LargeDreamCell } from './data/board';
 import { DEALS, MARKET, IMPREVUS, VIE, dealById, marketById, imprevuById, choiceById } from './data/cards';
 import type { DealCard, Effect } from './data/cards';
 import { instrument } from './data/instruments';
 import {
-  computeSheet, debtRatio, isFree, payment, propertyValue, fmt, round,
+  computeSheet, debtRatio, isFree, payment, propertyValue, propertyFlow, fmt, round,
   INSURANCE_COST, NOTAIRE, PV_IMMO, PFU, PS, LIVRET_CAP, HCSF_MAX, HCSF_DEROGATION, CONSO_RATE, CONSO_MONTHS,
 } from './finance';
 
 export const COLORS = ['#e63946', '#2a9d8f', '#e9c46a', '#6a4c93'];
-export const DEFAULT_SETTINGS: Settings = { maxMonths: 40, turnSeconds: 60, largeGoal: 20000, sprint: 12, largeCapital: 50 };
+export const DEFAULT_SETTINGS: Settings = { maxMonths: 40, turnSeconds: 60, largeGoal: 25000, sprint: 12, largeCapital: 50 };
 
-/** Coups durs du Grand Large, en mois de rente : redressement fiscal, dommages et intérêts, prestation compensatoire. */
-export const LARGE_HITS = { controle: 12, proces: 18, divorce: 30 } as const;
+/** Coups durs du Grand Large, en mois de rente de départ : redressement fiscal, dommages et intérêts, prestation compensatoire. */
+export const LARGE_HITS = { controle: 8, proces: 12, divorce: 20 } as const;
 /** Capital levé à une nouvelle sortie du Manège, en mois de rente : les investisseurs sont plus prudents. */
 export const RELAUNCH_CAPITAL = 12;
 /** Une entreprise vendue en urgence part avec cette décote. */
 export const FIRE_SALE = 0.5;
+/** Revente volontaire d'une entreprise ou d'une petite affaire du Grand Large : 85 % de sa valeur. */
+export const LARGE_RESALE = 0.85;
+/** Revente volontaire d'un bien du Manège depuis le Grand Large : frais d'agence et de notaire. */
+export const PROPERTY_SALE_FEES = 0.07;
+/** Vente forcée d'un bien immobilier (fin de tour à découvert) : 80 % de sa valeur. */
+export const PROPERTY_FIRE_SALE = 0.8;
+/** Parts qu'on peut prendre dans une entreprise du Grand Large. */
+export const LARGE_SHARES = [0.25, 0.5, 1] as const;
+/** Prêt professionnel du Grand Large : taux, durée, et mensualités plafonnées à une part de la rente. */
+export const PRO_RATE = 0.06;
+export const PRO_MONTHS = 84;
+export const PRO_MAX = 0.4;
+/** Part d'une case du Grand Large détenue par son propriétaire. */
+export const shareOf = (s: GameState, i: number) => s.largeShares?.[i] ?? 1;
 /** Une entreprise du Grand Large déjà possédée se rachète (OPA) à ce prix, payé à son propriétaire. */
-export const opaPrice = (cell: LargeBusiness) => round(Math.max(cell.cost, cell.cashflow * 20) * 1.5);
+export const opaPrice = (cell: LargeBusiness, share = 1) => round(Math.max(cell.cost, cell.cashflow * 20) * 1.5 * share);
+/** Mensualités des crédits contractés sur le Grand Large. */
+export const largeDebtPayment = (p: Player) => p.debts.filter((d) => d.large).reduce((a, d) => a + d.payment, 0);
+/** Progression vers l'objectif du Grand Large : rente gagnée, moins les mensualités des crédits du Grand Large. */
+export const largeProgress = (p: Player) => p.largeIncome - p.largeStartIncome - largeDebtPayment(p);
+/** Mensualité maximale qu'un joueur du Grand Large peut encore emprunter. */
+export const proCapacity = (p: Player) => Math.max(0, round(p.largeIncome * PRO_MAX - largeDebtPayment(p)));
 /** Dernier tour de la partie (avancé par le sprint final). */
 export const lastMonth = (s: GameState) => s.endMonth ?? s.settings.maxMonths;
 
@@ -249,7 +269,7 @@ function admin(s: GameState, actorId: string, a: Extract<Action, { type: 'admin'
   fail('Commande inconnue.');
 }
 
-const FREE = new Set(['trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'offer_loan', 'answer_offer']);
+const FREE = new Set(['trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'offer_loan', 'answer_offer', 'large_sell']);
 const isFreeAction = (a: Action) => FREE.has(a.type);
 
 // ---------------------------------------------------------------- salon
@@ -375,6 +395,7 @@ function releaseLocks(s: GameState, pid: string) {
 }
 
 function advance(s: GameState) {
+  settleLarge(s, currentPlayer(s));
   s.current = (s.current + 1) % s.order.length;
   if (s.current === 0) newMonth(s);
 }
@@ -456,8 +477,22 @@ function payday(s: GameState, p: Player) {
     const placed = largePortfolioIncome(s, p) * MONTHS_PER_TURN;
     p.cash += placed;
     const life = (p.largeLifestyle ?? 0) * MONTHS_PER_TURN;
-    log(s, `${p.name} touche 3 mois de rente : ${fmt(p.largeIncome * MONTHS_PER_TURN)}${placed > 0 ? `, plus ${fmt(placed)} de dividendes et d'intérêts nets` : ''}${life > 0 ? `, et paie ${fmt(life)} de train de vie` : ''}.`, p.id);
-    if (life > 0) largeCharge(s, p, life, 'Train de vie');
+    let credits = 0;
+    for (let m = 0; m < MONTHS_PER_TURN; m++) {
+      for (const d of p.debts.slice()) {
+        if (!d.large) continue;
+        const { newBal, paid } = amortize(d.balance, d.payment, d.annualRate);
+        credits += paid;
+        if (d.kind === 'joueur' && d.creditorId) { const c = playerById(s, d.creditorId); if (c) c.cash += paid; }
+        d.balance = newBal;
+        if (d.balance < 1) {
+          p.debts = p.debts.filter((x) => x !== d);
+          log(s, `🎉 ${p.name} a fini de rembourser « ${d.label} ».`, p.id, 'good');
+        }
+      }
+    }
+    log(s, `${p.name} touche 3 mois de rente : ${fmt(p.largeIncome * MONTHS_PER_TURN)}${placed > 0 ? `, plus ${fmt(placed)} de dividendes et d'intérêts nets` : ''}${life > 0 ? `, et paie ${fmt(life)} de train de vie` : ''}${credits > 0 ? `, plus ${fmt(credits)} de crédits` : ''}.`, p.id);
+    largeCharge(s, p, round(life + credits), credits > 0 ? 'Train de vie et crédits' : 'Train de vie');
     return;
   }
   let total = 0;
@@ -602,14 +637,14 @@ export function enterLarge(s: GameState, p: Player, passiveNet: number) {
 }
 
 function checkLargeWin(s: GameState, p: Player) {
-  if (p.ring === 'large' && p.largeIncome - p.largeStartIncome >= s.settings.largeGoal) {
-    endGame(s, p.id, `${p.name} a augmenté sa rente de ${fmt(p.largeIncome - p.largeStartIncome)} par mois.`);
+  if (p.ring === 'large' && largeProgress(p) >= s.settings.largeGoal) {
+    endGame(s, p.id, `${p.name} a augmenté sa rente de ${fmt(largeProgress(p))} par mois${largeDebtPayment(p) > 0 ? ', crédits déduits' : ''}.`);
   }
 }
 
 export function score(p: Player, s: GameState): number {
   if (p.eliminated) return -1;
-  if (p.ring === 'large') return 10 + (p.largeIncome - p.largeStartIncome) / s.settings.largeGoal;
+  if (p.ring === 'large') return 10 + largeProgress(p) / s.settings.largeGoal;
   return computeSheet(p, s).ratio;
 }
 
@@ -656,7 +691,7 @@ function turnAction(s: GameState, p: Player, a: Action) {
       return pickDeal(s, p, a.size);
     case 'buy':
       if (pd.kind === 'deal' && pd.buyer === p.id) return buyDeal(s, p, dealById(pd.cardId), a.apport ?? 'min', a.qty ?? 0);
-      if (pd.kind === 'large_business' && isCurrent) return buyLargeBusiness(s, p, pd.cell);
+      if (pd.kind === 'large_business' && isCurrent) return a.alt ? buySmallAffair(s, p) : buyLargeBusiness(s, p, pd.cell, a.share);
       if (pd.kind === 'large_dream' && isCurrent) return buyDream(s, p, pd.cell);
       return fail('Rien à acheter.');
     case 'pass':
@@ -1136,15 +1171,26 @@ export function resolveLarge(s: GameState, p: Player) {
   const cell = LARGE[p.pos];
   s.pending = { kind: 'end' };
   if (cell.kind === 'business') {
+    // À chaque case entreprise, une petite affaire est aussi proposée : on choisit l'une ou l'autre.
+    const alt = pick(s, LARGE_SMALL).id;
     const owner = s.largeOwners[p.pos];
-    if (owner === p.id) { log(s, `${p.name} visite « ${cell.name} », son entreprise.`, p.id); return; }
-    if (owner) {
-      const o = playerById(s, owner);
-      if (cell.cashWin || !o || o.eliminated) { log(s, `« ${cell.name} » n'est plus à vendre.`, p.id); return; }
-      s.pending = { kind: 'large_business', cell: p.pos, owner, price: opaPrice(cell) };
+    if (owner === p.id) {
+      if (shareOf(s, p.pos) < 1) { s.pending = { kind: 'large_business', cell: p.pos, alt }; return; }
+      log(s, `${p.name} visite « ${cell.name} », son entreprise.`, p.id);
+      s.pending = { kind: 'large_business', cell: p.pos, alt, closed: true };
       return;
     }
-    s.pending = { kind: 'large_business', cell: p.pos };
+    if (owner) {
+      const o = playerById(s, owner);
+      if (cell.cashWin || !o || o.eliminated) {
+        log(s, `« ${cell.name} » n'est plus à vendre.`, p.id);
+        s.pending = { kind: 'large_business', cell: p.pos, alt, closed: true };
+        return;
+      }
+      s.pending = { kind: 'large_business', cell: p.pos, owner, price: opaPrice(cell, shareOf(s, p.pos)), alt };
+      return;
+    }
+    s.pending = { kind: 'large_business', cell: p.pos, alt };
     return;
   }
   if (cell.kind === 'dream') {
@@ -1183,9 +1229,9 @@ export function resolveLarge(s: GameState, p: Player) {
     p.divorced = true;
   }
   const months = LARGE_HITS[cell.kind];
-  const amount = round(p.largeIncome * months);
+  const amount = round(p.largeStartIncome * months);
   const why = { controle: 'redressement et pénalités', proces: 'dommages et intérêts', divorce: 'prestation compensatoire' }[cell.kind];
-  log(s, `${label} : ${p.name} doit ${fmt(amount)} (${why}, ${months} mois de rente).`, p.id, 'bad');
+  log(s, `${label} : ${p.name} doit ${fmt(amount)} (${why}, ${months} mois de rente de départ).`, p.id, 'bad');
   toast(s, label, `${p.name} doit ${fmt(amount)}.`, p.id);
   bumpStat(p, label, -amount);
   largeCharge(s, p, amount, label);
@@ -1197,35 +1243,90 @@ export function dreamReady(p: Player): boolean {
 }
 
 /**
- * Une dépense sur le Grand Large : trésorerie, puis livret A et titres, puis vente en urgence des entreprises
- * (décote de 50 %, les plus petites d'abord). Si cela ne suffit pas, retour au Manège.
+ * Une dépense sur le Grand Large, prise sur la trésorerie. Si elle ne suffit pas, le joueur est à découvert :
+ * il a jusqu'à la fin de son tour pour vendre (titres, biens, entreprises), sinon `settleLarge` vend pour lui.
  */
 function largeCharge(s: GameState, p: Player, amount: number, label: string) {
   if (amount <= 0 || p.ring !== 'large') return;
-  if (liquidWealth(s, p) >= amount) {
-    const liq = liquidWealth(s, p);
-    takeLiquid(s, p, liq > 0 ? amount / liq : 0);
-    return;
+  const before = p.cash;
+  p.cash = round(p.cash - amount);
+  if (p.cash >= 0 || before < 0) return;
+  log(s, `⚠️ ${label} : ${p.name} est à découvert de ${fmt(-p.cash)}. Il lui reste jusqu'à la fin de son tour pour vendre de quoi payer (titres, livret, biens, entreprises) ; sinon, vente forcée.`, p.id, 'bad');
+  toast(s, 'À découvert', `${p.name} doit trouver ${fmt(-p.cash)} avant la fin de son tour.`, p.id);
+}
+
+/**
+ * Fin de tour à découvert sur le Grand Large : livret A et titres, puis vente forcée (immobilier à 80 %,
+ * petites affaires et entreprises à moitié prix, les moins chères d'abord). Si cela ne suffit pas, retour au Manège.
+ */
+export function settleLarge(s: GameState, p: Player) {
+  if (p.ring !== 'large' || p.cash >= 0) return;
+  const need = -p.cash;
+  p.cash = 0;
+  const liq = liquidWealth(s, p);
+  const taken = liq > 0 ? takeLiquid(s, p, Math.min(1, need / liq)) : 0;
+  p.cash = round(taken - need + p.cash);
+  if (p.cash >= 0) return;
+  type Sale = { price: number; run: () => void };
+  const sales: Sale[] = [];
+  for (const pr of p.properties) {
+    const net = quoteSale(s, pr, PROPERTY_FIRE_SALE).net;
+    if (net > 0) sales.push({ price: net, run: () => sellLargeAsset(s, p, 'property', pr.id, true) });
   }
-  // Tout le liquide y passe, puis les entreprises.
-  let left = round(amount - Math.max(0, liquidWealth(s, p)));
-  takeLiquid(s, p, 1);
-  const owned = Object.entries(s.largeOwners)
-    .filter(([, o]) => o === p.id)
-    .map(([i]) => +i)
-    .filter((i) => !(LARGE[i] as LargeBusiness).cashWin)
-    .sort((a, b) => (LARGE[a] as LargeBusiness).cost - (LARGE[b] as LargeBusiness).cost);
-  for (const i of owned) {
-    if (left <= 0) break;
-    const cell = LARGE[i] as LargeBusiness;
-    const price = round(cell.cost * FIRE_SALE);
-    delete s.largeOwners[i];
-    p.largeIncome -= cell.cashflow;
-    left -= price;
-    log(s, `🔨 ${p.name} vend « ${cell.name} » en urgence pour ${fmt(price)} (moitié de sa valeur) : −${fmt(cell.cashflow)} de rente par mois.`, p.id, 'bad');
+  for (const b of p.businesses) sales.push({ price: round(b.invested * FIRE_SALE), run: () => sellLargeAsset(s, p, 'company', b.id, true) });
+  for (const a of p.largeSmall ?? []) sales.push({ price: round(a.cost * FIRE_SALE), run: () => sellLargeAsset(s, p, 'small', a.uid, true) });
+  for (const [i, o] of Object.entries(s.largeOwners)) {
+    const cell = LARGE[+i] as LargeBusiness;
+    if (o !== p.id || cell.cashWin) continue;
+    sales.push({ price: round(cell.cost * shareOf(s, +i) * FIRE_SALE), run: () => sellLargeAsset(s, p, 'business', i, true) });
   }
-  if (left <= 0) { p.cash = -left; return; }
-  relapse(s, p, label);
+  sales.sort((a, b) => a.price - b.price);
+  for (const sale of sales) {
+    if (p.cash >= 0) break;
+    sale.run();
+  }
+  if (p.cash < 0) relapse(s, p, 'Découvert');
+}
+
+/** Prix de revente d'un actif depuis le Grand Large (forcée ou non) et la rente qu'il rapporte. */
+export function largeAssetQuote(s: GameState, p: Player, what: 'property' | 'company' | 'business' | 'small', id: string, forced = false): { name: string; price: number; flow: number } | null {
+  if (what === 'property') {
+    const pr = p.properties.find((x) => x.id === id);
+    if (!pr) return null;
+    return { name: pr.name, price: quoteSale(s, pr, forced ? PROPERTY_FIRE_SALE : 1 - PROPERTY_SALE_FEES).net, flow: Math.max(0, round(propertyFlow(pr))) };
+  }
+  if (what === 'company') {
+    const b = p.businesses.find((x) => x.id === id);
+    if (!b) return null;
+    return { name: b.name, price: round(b.invested * (forced ? FIRE_SALE : LARGE_RESALE)), flow: Math.max(0, round(b.cashflow * (1 - PFU))) };
+  }
+  if (what === 'small') {
+    const a = (p.largeSmall ?? []).find((x) => x.uid === id);
+    if (!a) return null;
+    return { name: a.name, price: round(a.cost * (forced ? FIRE_SALE : LARGE_RESALE)), flow: a.cashflow };
+  }
+  const i = +id;
+  if (s.largeOwners[i] !== p.id) return null;
+  const cell = LARGE[i] as LargeBusiness;
+  if (cell.cashWin) return null;
+  const share = shareOf(s, i);
+  return { name: cell.name, price: round(cell.cost * share * (forced ? FIRE_SALE : LARGE_RESALE)), flow: round(cell.cashflow * share) };
+}
+
+/** Revend un actif depuis le Grand Large : le prix va en trésorerie, la rente qu'il rapportait disparaît. */
+function sellLargeAsset(s: GameState, p: Player, what: 'property' | 'company' | 'business' | 'small', id: string, forced = false) {
+  if (p.ring !== 'large') fail('La revente de patrimoine se fait depuis le Grand Large.');
+  const q = largeAssetQuote(s, p, what, id, forced) ?? fail('Bien introuvable.');
+  if (!forced && q.price < 0 && p.cash < -q.price) fail(`Le crédit dépasse le prix de vente : il manque ${fmt(-q.price)} pour solder.`);
+  if (what === 'property') p.properties = p.properties.filter((x) => x.id !== id);
+  else if (what === 'company') p.businesses = p.businesses.filter((x) => x.id !== id);
+  else if (what === 'small') p.largeSmall = (p.largeSmall ?? []).filter((x) => x.uid !== id);
+  else { delete s.largeOwners[+id]; if (s.largeShares) delete s.largeShares[+id]; }
+  p.cash = round(p.cash + q.price);
+  p.largeIncome = round(p.largeIncome - q.flow);
+  log(s, forced
+    ? `🔨 ${p.name} vend « ${q.name} » en urgence pour ${fmt(q.price)} : −${fmt(q.flow)} de rente par mois.`
+    : `💼 ${p.name} revend « ${q.name} » pour ${fmt(q.price)} : −${fmt(q.flow)} de rente par mois.`, p.id, forced ? 'bad' : undefined);
 }
 
 /** Retour au Manège : le joueur reprend son métier, avec ce qui lui reste (immobilier, dettes). */
@@ -1270,28 +1371,41 @@ export function dreamCost(s: GameState, p: Player): number {
   return d.cost * (1 + marks);
 }
 
-function buyLargeBusiness(s: GameState, p: Player, cellIdx: number) {
+function buyLargeBusiness(s: GameState, p: Player, cellIdx: number, wanted?: number) {
   const cell = LARGE[cellIdx] as LargeBusiness;
   const pd = s.pending as Extract<GameState['pending'], { kind: 'large_business' }>;
+  if (pd.closed) fail('Cette entreprise n\'est pas à vendre : seule la petite affaire l\'est.');
   if (pd.owner) {
-    // OPA : le propriétaire ne peut pas refuser, il encaisse le prix et perd la rente.
-    const price = pd.price ?? opaPrice(cell);
+    // OPA : le propriétaire ne peut pas refuser, il encaisse le prix et perd la rente de sa part.
+    const share = shareOf(s, cellIdx);
+    const price = pd.price ?? opaPrice(cell, share);
     if (p.cash < price) fail(`Il faut ${fmt(price)}.`);
     const o = playerById(s, pd.owner)!;
+    const flow = round(cell.cashflow * share);
     p.cash -= price;
     o.cash += price;
-    o.largeIncome -= cell.cashflow;
-    p.largeIncome += cell.cashflow;
+    o.largeIncome -= flow;
+    p.largeIncome += flow;
     s.largeOwners[cellIdx] = p.id;
     s.pending = { kind: 'end' };
-    log(s, `🦈 OPA : ${p.name} rachète « ${cell.name} » à ${o.name} pour ${fmt(price)}. La rente de ${fmt(cell.cashflow)} par mois change de mains.`, p.id, 'good');
+    log(s, `🦈 OPA : ${p.name} rachète ${share < 1 ? `${Math.round(share * 100)} % de ` : ''}« ${cell.name} » à ${o.name} pour ${fmt(price)}. La rente de ${fmt(flow)} par mois change de mains.`, p.id, 'good');
     toast(s, 'OPA !', `${p.name} rachète « ${cell.name} » à ${o.name} pour ${fmt(price)}.`, p.id);
     checkLargeWin(s, p);
     return;
   }
-  if (p.cash < cell.cost) fail(`Il faut ${fmt(cell.cost)}.`);
-  p.cash -= cell.cost;
+  const current = s.largeOwners[cellIdx] === p.id ? shareOf(s, cellIdx) : 0;
+  const target = cell.dice ? 1 : wanted ?? 1;
+  if (!LARGE_SHARES.includes(target as never) || target <= current) fail('Part invalide.');
+  const part = target - current;
+  const cost = round(cell.cost * part);
+  if (p.cash < cost) fail(`Il faut ${fmt(cost)}.`);
+  p.cash -= cost;
   s.pending = { kind: 'end' };
+  const setShare = () => {
+    s.largeOwners[cellIdx] = p.id;
+    s.largeShares ??= {};
+    if (target < 1) s.largeShares[cellIdx] = target; else delete s.largeShares[cellIdx];
+  };
   if (cell.dice) {
     const d = die(s);
     s.lastRoll = [d];
@@ -1300,7 +1414,7 @@ function buyLargeBusiness(s: GameState, p: Player, cellIdx: number) {
       toast(s, 'Pari raté', `${p.name} a fait ${d}.`, p.id);
       return;
     }
-    s.largeOwners[cellIdx] = p.id;
+    setShare();
     if (cell.cashWin) {
       p.cash += cell.cashWin;
       log(s, `🎲 ${p.name} fait ${d} : la start-up est rachetée, +${fmt(cell.cashWin)} !`, p.id, 'good');
@@ -1310,10 +1424,26 @@ function buyLargeBusiness(s: GameState, p: Player, cellIdx: number) {
     }
     toast(s, 'Pari réussi !', `${p.name} a fait ${d}.`, p.id);
   } else {
-    s.largeOwners[cellIdx] = p.id;
-    p.largeIncome += cell.cashflow;
-    log(s, `🏢 ${p.name} achète « ${cell.name} » : +${fmt(cell.cashflow)} par mois.`, p.id, 'good');
+    setShare();
+    const flow = round(cell.cashflow * part);
+    p.largeIncome += flow;
+    log(s, target < 1 || current > 0
+      ? `🏢 ${p.name} ${current > 0 ? 'monte' : 'prend une participation'} à ${Math.round(target * 100)} % dans « ${cell.name} » pour ${fmt(cost)} : +${fmt(flow)} par mois.`
+      : `🏢 ${p.name} achète « ${cell.name} » : +${fmt(cell.cashflow)} par mois.`, p.id, 'good');
   }
+  checkLargeWin(s, p);
+}
+
+/** Achète la petite affaire proposée en alternative sur une case entreprise du Grand Large. */
+function buySmallAffair(s: GameState, p: Player) {
+  const pd = s.pending as Extract<GameState['pending'], { kind: 'large_business' }>;
+  const a = LARGE_SMALL.find((x) => x.id === pd.alt) ?? fail('Pas de petite affaire proposée.');
+  if (p.cash < a.cost) fail(`Il faut ${fmt(a.cost)}.`);
+  p.cash -= a.cost;
+  p.largeSmall = [...(p.largeSmall ?? []), { uid: `sa${s.seq}`, ...a }];
+  p.largeIncome += a.cashflow;
+  s.pending = { kind: 'end' };
+  log(s, `${a.icon} ${p.name} achète « ${a.name} » pour ${fmt(a.cost)} : +${fmt(a.cashflow)} par mois.`, p.id, 'good');
   checkLargeWin(s, p);
 }
 
@@ -1325,6 +1455,21 @@ function buyDream(s: GameState, p: Player, cellIdx: number) {
   p.dreamBought = true;
   const d = DREAMS.find((x) => x.id === cell.dreamId)!;
   endGame(s, p.id, `${p.name} réalise son projet de vie : ${d.icon} ${d.name} !`);
+}
+
+/** Prêt professionnel du Grand Large : mensualités plafonnées à 40 % de la rente, déduites de la progression. */
+function borrowPro(s: GameState, p: Player, amount: number) {
+  const amt = Math.round(amount / 1000) * 1000;
+  if (amt <= 0) fail('Empruntez par tranches de 1 000 €.');
+  let d = p.debts.find((x) => x.id === 'pret-pro');
+  const newBal = (d?.balance ?? 0) + amt;
+  const newPay = round(payment(newBal, PRO_RATE, PRO_MONTHS));
+  if (newPay - (d?.payment ?? 0) > proCapacity(p)) fail(`La banque refuse : vos mensualités dépasseraient 40 % de votre rente (encore ${fmt(proCapacity(p))} par mois possibles).`);
+  if (!d) { d = { id: 'pret-pro', label: 'Prêt professionnel', kind: 'pro', balance: 0, payment: 0, annualRate: PRO_RATE, large: true }; p.debts.push(d); }
+  d.balance = newBal;
+  d.payment = newPay;
+  p.cash += amt;
+  log(s, `🏦 ${p.name} emprunte ${fmt(amt)} (prêt professionnel à 6 % sur 7 ans, ${fmt(newPay)} par mois au total).`, p.id);
 }
 
 // ---------------------------------------------------------------- actions libres
@@ -1389,7 +1534,7 @@ function freeAction(s: GameState, p: Player, a: Action) {
       return;
     }
     case 'borrow': {
-      if (p.ring !== 'manege') fail('Sur le Grand Large, on ne s\'endette plus.');
+      if (p.ring === 'large') return borrowPro(s, p, a.amount);
       const amt = Math.round(a.amount / 1000) * 1000;
       if (amt <= 0) fail('Empruntez par tranches de 1 000 €.');
       if (p.unemployedTurns > 0) fail('Sans emploi, la banque refuse le crédit.');
@@ -1429,6 +1574,8 @@ function freeAction(s: GameState, p: Player, a: Action) {
       log(s, `${p.name} rembourse ${fmt(pay)} sur « ${d.label} ».`, p.id);
       return;
     }
+    case 'large_sell':
+      return sellLargeAsset(s, p, a.what, a.id);
     case 'toggle_insurance':
       p.insurance = !p.insurance;
       log(s, `${p.name} ${p.insurance ? 'souscrit' : 'résilie'} la prévoyance.`, p.id);
@@ -1441,7 +1588,6 @@ function freeAction(s: GameState, p: Player, a: Action) {
     case 'offer_loan': {
       const to = playerById(s, a.to) ?? fail('Joueur inconnu.');
       if (to.id === p.id) fail('On ne se prête pas à soi-même.');
-      if (to.ring === 'large') fail(`${to.name} est sur le Grand Large : on ne s'y endette plus.`);
       const amt = Math.round(a.amount);
       if (amt <= 0 || amt > p.cash) fail('Montant invalide.');
       if (!(a.annualRate >= 0 && a.annualRate <= 0.3)) fail('Taux entre 0 et 30 %.');
@@ -1457,12 +1603,11 @@ function freeAction(s: GameState, p: Player, a: Action) {
       if (o.to !== p.id) fail('Cette offre ne vous est pas destinée.');
       s.offers = s.offers.filter((x) => x !== o);
       if (!a.accept) { log(s, `${p.name} décline le prêt.`, p.id); return; }
-      if (p.ring === 'large') fail('Sur le Grand Large, on ne s\'endette plus.');
       const lender = playerById(s, o.from)!;
       if (lender.cash < o.amount) fail(`${lender.name} n'a plus assez de trésorerie.`);
       lender.cash -= o.amount;
       p.cash += o.amount;
-      p.debts.push({ id: `pj${s.seq}`, label: `Prêt de ${lender.name}`, kind: 'joueur', balance: o.amount, payment: round(payment(o.amount, o.annualRate, o.months)), annualRate: o.annualRate, creditorId: lender.id });
+      p.debts.push({ id: `pj${s.seq}`, label: `Prêt de ${lender.name}`, kind: 'joueur', balance: o.amount, payment: round(payment(o.amount, o.annualRate, o.months)), annualRate: o.annualRate, creditorId: lender.id, ...(p.ring === 'large' ? { large: true } : {}) });
       log(s, `🤝 ${p.name} accepte le prêt de ${fmt(o.amount)} de ${lender.name}.`, p.id, 'good');
       return;
     }
@@ -1505,10 +1650,35 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
       const cell = LARGE[pd.cell] as LargeBusiness;
       if (pd.owner) {
         if (smart && p.cash >= (pd.price ?? opaPrice(cell)) * 1.2) return tryRun({ type: 'buy' });
+        if (smart && pd.alt && p.cash - (p.largeLifestyle ?? 0) * 6 >= LARGE_SMALL.find((x) => x.id === pd.alt)!.cost) return tryRun({ type: 'buy', alt: true });
         return tryRun({ type: 'pass' });
       }
+      if (!smart) return tryRun({ type: 'pass' });
       const reserve = (p.largeLifestyle ?? 0) * 6;
-      if (smart && p.cash - reserve >= cell.cost && (!cell.dice || p.cash > 3 * cell.cost)) return tryRun({ type: 'buy' });
+      const free = () => p.cash - reserve;
+      if (!pd.closed) {
+        const current = s.largeOwners[pd.cell] === p.id ? shareOf(s, pd.cell) : 0;
+        if (cell.dice) {
+          if (current === 0 && free() >= cell.cost && p.cash > 3 * cell.cost) return tryRun({ type: 'buy' });
+        } else {
+          if (free() >= cell.cost * (1 - current)) return tryRun({ type: 'buy', share: 1 });
+          // Revendre l'immobilier du Manège, qui rapporte bien moins qu'une entreprise.
+          const props = p.properties.map((pr) => ({ pr, q: largeAssetQuote(s, p, 'property', pr.id)! })).filter((x) => x.q.price > 0);
+          const gap = cell.cost * (1 - current) - free();
+          if (props.reduce((a, x) => a + x.q.price, 0) >= gap) {
+            props.sort((a, b) => a.q.flow / a.q.price - b.q.flow / b.q.price);
+            for (const x of props) { if (free() >= cell.cost * (1 - current)) break; tryRun({ type: 'large_sell', what: 'property', id: x.pr.id }); }
+            if (free() >= cell.cost * (1 - current)) return tryRun({ type: 'buy', share: 1 });
+          }
+          // Emprunter le reste, jusqu'à 70 % du prix.
+          const need = Math.ceil((cell.cost * (1 - current) - Math.max(0, free())) / 1000) * 1000;
+          if (current === 0 && need <= cell.cost * 0.7 && payment(need, PRO_RATE, PRO_MONTHS) <= proCapacity(p) && tryRun({ type: 'borrow', amount: need })) {
+            return tryRun({ type: 'buy', share: 1 });
+          }
+          for (const sh of [0.5, 0.25]) if (sh > current && free() >= cell.cost * (sh - current)) return tryRun({ type: 'buy', share: sh });
+        }
+      }
+      if (pd.alt && free() >= LARGE_SMALL.find((x) => x.id === pd.alt)!.cost) return tryRun({ type: 'buy', alt: true });
       return tryRun({ type: 'pass' });
     }
     case 'large_dream':
@@ -1520,6 +1690,12 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
         if (rev && p.cash > rev.balance + 1500) tryRun({ type: 'repay', debtId: rev.id, amount: rev.balance });
         for (const h of p.holdings.slice()) {
           if (h.symbol !== 'SCPI' && s.economy.prices[h.symbol] >= h.avgPrice * 1.6) tryRun({ type: 'trade', symbol: h.symbol, qty: -h.qty });
+        }
+        // Grand Large à découvert : revendre l'immobilier plutôt que subir la vente forcée.
+        if (p.ring === 'large' && p.cash < 0) {
+          const props = p.properties.map((pr) => ({ pr, q: largeAssetQuote(s, p, 'property', pr.id)! })).filter((x) => x.q.price > 0)
+            .sort((a, b) => a.q.flow / a.q.price - b.q.flow / b.q.price);
+          for (const x of props) { if (p.cash >= 0) break; tryRun({ type: 'large_sell', what: 'property', id: x.pr.id }); }
         }
         // Trésorerie qui dort : une partie part en SCPI.
         if (p.ring === 'manege' && p.cash > 25000) {

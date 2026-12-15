@@ -2,7 +2,7 @@ import type { GameState, Player } from '../engine/types';
 import { computeSheet, fmt } from '../engine/finance';
 import { DREAMS } from '../engine/data/board';
 import { professionById } from '../engine/data/professions';
-import { playerById, turnLabel } from '../engine/game';
+import { playerById, turnLabel, largeProgress } from '../engine/game';
 import { pct } from './hooks';
 import { Glyph } from './icons';
 
@@ -24,7 +24,7 @@ export function JobLabel({ p, class: cls = '' }: { p: Player; class?: string }) 
 
 /** Pourcentage d'avancement d'un joueur : liberté sur le Manège, objectif de rente sur le Grand Large. */
 export function progress(s: GameState, p: Player) {
-  if (p.ring === 'large') return Math.max(0, (p.largeIncome - p.largeStartIncome) / s.settings.largeGoal);
+  if (p.ring === 'large') return Math.max(0, largeProgress(p) / s.settings.largeGoal);
   return computeSheet(p, s).ratio;
 }
 
