@@ -275,7 +275,12 @@ function Lobby({ s, session, act, link, copy }: { s: GameState; session: Session
           </label>
           <label class="field">Sprint final
             <select disabled={!host} value={s.settings.sprint ?? 0} onChange={(e) => act({ type: 'settings', settings: { sprint: +(e.target as HTMLSelectElement).value } })}>
-              {[0, 4, 6, 8].map((n) => <option value={n}>{n ? `${n} tours après la 1re sortie du Manège` : 'Aucun'}</option>)}
+              {[0, 6, 8, 12, 16, 20].map((n) => <option value={n}>{n ? `${n} tours après la 1re sortie du Manège` : 'Aucun'}</option>)}
+            </select>
+          </label>
+          <label class="field">Capital levé en sortant du Manège
+            <select disabled={!host} value={s.settings.largeCapital ?? 50} onChange={(e) => act({ type: 'settings', settings: { largeCapital: +(e.target as HTMLSelectElement).value } })}>
+              {[24, 36, 50, 75, 100].map((n) => <option value={n}>{n} mois de rente{n === 50 ? ' (conseillé)' : ''}</option>)}
             </select>
           </label>
         </div>

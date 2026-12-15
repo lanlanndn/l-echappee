@@ -84,6 +84,10 @@ export interface Player {
   dreamBought: boolean;
   largeStartIncome: number;
   largeIncome: number; // rente mensuelle sur le Grand Large
+  largeLifestyle?: number; // Grand Large : train de vie mensuel (vie courante, logement, enfants), indexé sur l'inflation
+  largeLaps?: number; // Grand Large : tours complets du plateau (le projet de vie se débloque après le premier)
+  largeEntries?: number; // nombre de sorties du Manège (le gros capital n'est levé qu'à la première)
+  divorced?: boolean; // on ne divorce qu'une fois
   eliminated: boolean;
   monthsPlayed: number;
   hostBot?: boolean; // confié à un robot par l'hôte : le joueur reprend la main en revenant
@@ -143,7 +147,8 @@ export interface Settings {
   maxMonths: number;
   turnSeconds: number;
   largeGoal: number;
-  sprint?: number; // tours restants quand le premier joueur sort du Manège (0 = pas de sprint)
+  sprint?: number; // tours joués après la première sortie du Manège, quitte à prolonger la partie (0 = pas de sprint)
+  largeCapital?: number; // capital levé en entrant sur le Grand Large, en mois de rente (50 par défaut)
 }
 
 export interface GameState {

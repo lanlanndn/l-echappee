@@ -12,14 +12,18 @@ import type { DealCard, Effect } from './data/cards';
 import { instrument } from './data/instruments';
 import {
   computeSheet, debtRatio, isFree, payment, propertyValue, fmt, round,
-  NOTAIRE, PV_IMMO, PFU, PS, LIVRET_CAP, HCSF_MAX, HCSF_DEROGATION, CONSO_RATE, CONSO_MONTHS,
+  INSURANCE_COST, NOTAIRE, PV_IMMO, PFU, PS, LIVRET_CAP, HCSF_MAX, HCSF_DEROGATION, CONSO_RATE, CONSO_MONTHS,
 } from './finance';
 
 export const COLORS = ['#e63946', '#2a9d8f', '#e9c46a', '#6a4c93'];
-export const DEFAULT_SETTINGS: Settings = { maxMonths: 40, turnSeconds: 60, largeGoal: 20000, sprint: 6 };
+export const DEFAULT_SETTINGS: Settings = { maxMonths: 40, turnSeconds: 60, largeGoal: 20000, sprint: 12, largeCapital: 50 };
 
-/** Part du patrimoine liquide (trésorerie, livret A, titres) perdue sur les cases d'aléas du Grand Large. */
-export const LARGE_HITS = { controle: 0.2, proces: 0.25, divorce: 0.4 } as const;
+/** Coups durs du Grand Large, en mois de rente : redressement fiscal, dommages et intérêts, prestation compensatoire. */
+export const LARGE_HITS = { controle: 12, proces: 18, divorce: 30 } as const;
+/** Capital levé à une nouvelle sortie du Manège, en mois de rente : les investisseurs sont plus prudents. */
+export const RELAUNCH_CAPITAL = 12;
+/** Une entreprise vendue en urgence part avec cette décote. */
+export const FIRE_SALE = 0.5;
 /** Une entreprise du Grand Large déjà possédée se rachète (OPA) à ce prix, payé à son propriétaire. */
 export const opaPrice = (cell: LargeBusiness) => round(Math.max(cell.cost, cell.cashflow * 20) * 1.5);
 /** Dernier tour de la partie (avancé par le sprint final). */
@@ -311,7 +315,8 @@ function lobbyAction(s: GameState, actorId: string, a: Action) {
     if (st.maxMonths !== undefined) s.settings.maxMonths = Math.min(120, Math.max(6, Math.round(st.maxMonths)));
     if (st.turnSeconds !== undefined) s.settings.turnSeconds = Math.min(600, Math.max(0, Math.round(st.turnSeconds)));
     if (st.largeGoal !== undefined) s.settings.largeGoal = Math.min(100000, Math.max(5000, Math.round(st.largeGoal)));
-    if (st.sprint !== undefined) s.settings.sprint = Math.min(20, Math.max(0, Math.round(st.sprint)));
+    if (st.sprint !== undefined) s.settings.sprint = Math.min(30, Math.max(0, Math.round(st.sprint)));
+    if (st.largeCapital !== undefined) s.settings.largeCapital = Math.min(120, Math.max(0, Math.round(st.largeCapital)));
     return;
   }
   if (a.type === 'start') return start(s, actorId);
@@ -398,7 +403,10 @@ function yearEnd(s: GameState) {
   const irl = Math.min(infl, 0.035);
   log(s, `🗓️ Nouvelle année : inflation de ${(infl * 100).toFixed(1)} %. Les dépenses augmentent, les salaires suivent à 70 %, les loyers sont indexés (IRL, plafonné à 3,5 %).`, undefined, 'info');
   for (const p of active(s)) {
-    if (p.ring !== 'manege') continue;
+    if (p.ring !== 'manege') {
+      if (p.largeLifestyle) p.largeLifestyle = round(p.largeLifestyle * (1 + infl));
+      continue;
+    }
     p.lifeCost = round(p.lifeCost * (1 + infl));
     p.childCost = round(p.childCost * (1 + infl));
     p.salary = round(p.salary * (1 + infl * 0.7));
@@ -447,7 +455,9 @@ function payday(s: GameState, p: Player) {
     p.cash += p.largeIncome * MONTHS_PER_TURN;
     const placed = largePortfolioIncome(s, p) * MONTHS_PER_TURN;
     p.cash += placed;
-    log(s, `${p.name} touche 3 mois de rente : ${fmt(p.largeIncome * MONTHS_PER_TURN)}${placed > 0 ? `, plus ${fmt(placed)} de dividendes et d'intérêts nets` : ''}.`, p.id);
+    const life = (p.largeLifestyle ?? 0) * MONTHS_PER_TURN;
+    log(s, `${p.name} touche 3 mois de rente : ${fmt(p.largeIncome * MONTHS_PER_TURN)}${placed > 0 ? `, plus ${fmt(placed)} de dividendes et d'intérêts nets` : ''}${life > 0 ? `, et paie ${fmt(life)} de train de vie` : ''}.`, p.id);
+    if (life > 0) largeCharge(s, p, life, 'Train de vie');
     return;
   }
   let total = 0;
@@ -559,9 +569,18 @@ function payDebt(s: GameState, p: Player, d: Debt, amount: number) {
   if (d.balance < 1) p.debts = p.debts.filter((x) => x !== d);
 }
 
-function enterLarge(s: GameState, p: Player, passiveNet: number) {
-  const bonus = round(passiveNet * 100);
+/** Train de vie sur le Grand Large : ce qu'on dépense pour vivre (logement, vie courante, enfants, prévoyance), sans les crédits. */
+export function lifestyleOf(p: Player): number {
+  return round(p.housingRent + p.lifeCost + (p.extraCost ?? 0) + p.children * p.childCost + (p.insurance ? INSURANCE_COST : 0));
+}
+
+export function enterLarge(s: GameState, p: Player, passiveNet: number) {
+  p.largeEntries = (p.largeEntries ?? 0) + 1;
+  const first = p.largeEntries === 1;
+  const bonus = round(passiveNet * (first ? s.settings.largeCapital ?? 50 : Math.min(RELAUNCH_CAPITAL, s.settings.largeCapital ?? 50)));
   p.ring = 'large';
+  p.largeLaps = 0;
+  p.largeLifestyle = lifestyleOf(p);
   p.pos = 0;
   p.cash += bonus;
   p.largeStartIncome = round(passiveNet);
@@ -570,12 +589,14 @@ function enterLarge(s: GameState, p: Player, passiveNet: number) {
   p.charityTurns = 0;
   p.largeDice = 2;
   s.offers = s.offers.filter((o) => o.from !== p.id && o.to !== p.id);
-  log(s, `🚀 ${p.name} est libre financièrement ! Ses revenus passifs (${fmt(passiveNet)}) couvrent ses dépenses. Il ou elle rejoint le Grand Large avec ${fmt(bonus)} de capital levé.`, p.id, 'good');
+  log(s, first
+    ? `🚀 ${p.name} est libre financièrement ! Ses revenus passifs (${fmt(passiveNet)}) couvrent ses dépenses. Il ou elle rejoint le Grand Large et lève ${fmt(bonus)} auprès d'investisseurs. Train de vie : ${fmt(p.largeLifestyle)} par mois.`
+    : `🚀 ${p.name} s'échappe de nouveau du Manège. Échaudés, les investisseurs ne mettent que ${fmt(bonus)} sur la table.`, p.id, 'good');
   toast(s, 'Liberté financière !', `${p.name} quitte le Manège et rejoint le Grand Large. Objectif : +${fmt(s.settings.largeGoal)} de rente par mois, ou son projet de vie.`, p.id);
   const sprint = s.settings.sprint ?? 0;
-  if (sprint > 0 && s.endMonth === undefined && s.month + sprint < s.settings.maxMonths) {
+  if (sprint > 0 && s.endMonth === undefined) {
     s.endMonth = s.month + sprint;
-    log(s, `🏁 Sprint final : la partie s'arrêtera à la fin du tour ${s.endMonth} (dans ${sprint} tours). Les autres ont jusque-là pour s'échapper à leur tour.`, undefined, 'info');
+    log(s, `🏁 Sprint final : la partie s'arrêtera à la fin du tour ${s.endMonth} (dans ${sprint} tours)${s.endMonth > s.settings.maxMonths ? ', quitte à jouer les prolongations' : ''}. Les autres ont jusque-là pour s'échapper à leur tour.`, undefined, 'info');
     toast(s, 'Sprint final !', `${p.name} est sorti·e du Manège : plus que ${sprint} tours avant la fin de la partie.`, p.id);
   }
 }
@@ -673,6 +694,10 @@ function roll(s: GameState, p: Player, wanted?: number) {
     p.pos = (p.pos + total) % MANEGE.length;
     resolveManege(s, p);
   } else {
+    if (p.pos + total >= LARGE.length) {
+      p.largeLaps = (p.largeLaps ?? 0) + 1;
+      if (p.largeLaps === 1 && p.dreamId && !p.dreamBought) log(s, `🧭 ${p.name} boucle son premier tour du Grand Large : son projet de vie est prêt, il ne reste qu'à le financer.`, p.id, 'good');
+    }
     p.pos = (p.pos + total) % LARGE.length;
     resolveLarge(s, p);
   }
@@ -1107,7 +1132,7 @@ function renegotiate(s: GameState, p: Player) {
 
 // ---------------------------------------------------------------- Grand Large
 
-function resolveLarge(s: GameState, p: Player) {
+export function resolveLarge(s: GameState, p: Player) {
   const cell = LARGE[p.pos];
   s.pending = { kind: 'end' };
   if (cell.kind === 'business') {
@@ -1124,7 +1149,14 @@ function resolveLarge(s: GameState, p: Player) {
   }
   if (cell.kind === 'dream') {
     const dream = DREAMS.find((d) => d.id === cell.dreamId)!;
-    if (p.dreamId === cell.dreamId && !p.dreamBought) { s.pending = { kind: 'large_dream', cell: p.pos }; return; }
+    if (p.dreamId === cell.dreamId && !p.dreamBought) {
+      if (!dreamReady(p)) {
+        log(s, `${dream.icon} ${p.name} passe devant « ${dream.name} », mais le projet n'est pas mûr : études, permis et montage financier demandent un tour complet du Grand Large.`, p.id);
+        return;
+      }
+      s.pending = { kind: 'large_dream', cell: p.pos };
+      return;
+    }
     const targets = s.players.filter((x) => x.id !== p.id && x.dreamId === cell.dreamId && !x.eliminated);
     if (targets.length) {
       const marks = (s.dreamMarks[cell.dreamId] ??= []);
@@ -1146,10 +1178,68 @@ function resolveLarge(s: GameState, p: Player) {
     return;
   }
   const label = { controle: 'Contrôle fiscal', proces: 'Procès', divorce: 'Divorce' }[cell.kind];
-  const lost = takeLiquid(s, p, LARGE_HITS[cell.kind]);
-  log(s, `${label} : ${p.name} perd ${fmt(lost)} (${Math.round(LARGE_HITS[cell.kind] * 100)} % de son patrimoine liquide).`, p.id, 'bad');
-  toast(s, label, `${p.name} perd ${fmt(lost)}.`, p.id);
-  bumpStat(p, label, -lost);
+  if (cell.kind === 'divorce') {
+    if (p.divorced) { log(s, `💔 ${p.name} a déjà divorcé une fois : cette fois, la vie de couple tient bon.`, p.id); return; }
+    p.divorced = true;
+  }
+  const months = LARGE_HITS[cell.kind];
+  const amount = round(p.largeIncome * months);
+  const why = { controle: 'redressement et pénalités', proces: 'dommages et intérêts', divorce: 'prestation compensatoire' }[cell.kind];
+  log(s, `${label} : ${p.name} doit ${fmt(amount)} (${why}, ${months} mois de rente).`, p.id, 'bad');
+  toast(s, label, `${p.name} doit ${fmt(amount)}.`, p.id);
+  bumpStat(p, label, -amount);
+  largeCharge(s, p, amount, label);
+}
+
+/** Le projet de vie se débloque après un premier tour complet du Grand Large. */
+export function dreamReady(p: Player): boolean {
+  return (p.largeLaps ?? 1) > 0;
+}
+
+/**
+ * Une dépense sur le Grand Large : trésorerie, puis livret A et titres, puis vente en urgence des entreprises
+ * (décote de 50 %, les plus petites d'abord). Si cela ne suffit pas, retour au Manège.
+ */
+function largeCharge(s: GameState, p: Player, amount: number, label: string) {
+  if (amount <= 0 || p.ring !== 'large') return;
+  if (liquidWealth(s, p) >= amount) {
+    const liq = liquidWealth(s, p);
+    takeLiquid(s, p, liq > 0 ? amount / liq : 0);
+    return;
+  }
+  // Tout le liquide y passe, puis les entreprises.
+  let left = round(amount - Math.max(0, liquidWealth(s, p)));
+  takeLiquid(s, p, 1);
+  const owned = Object.entries(s.largeOwners)
+    .filter(([, o]) => o === p.id)
+    .map(([i]) => +i)
+    .filter((i) => !(LARGE[i] as LargeBusiness).cashWin)
+    .sort((a, b) => (LARGE[a] as LargeBusiness).cost - (LARGE[b] as LargeBusiness).cost);
+  for (const i of owned) {
+    if (left <= 0) break;
+    const cell = LARGE[i] as LargeBusiness;
+    const price = round(cell.cost * FIRE_SALE);
+    delete s.largeOwners[i];
+    p.largeIncome -= cell.cashflow;
+    left -= price;
+    log(s, `🔨 ${p.name} vend « ${cell.name} » en urgence pour ${fmt(price)} (moitié de sa valeur) : −${fmt(cell.cashflow)} de rente par mois.`, p.id, 'bad');
+  }
+  if (left <= 0) { p.cash = -left; return; }
+  relapse(s, p, label);
+}
+
+/** Retour au Manège : le joueur reprend son métier, avec ce qui lui reste (immobilier, dettes). */
+function relapse(s: GameState, p: Player, label: string) {
+  p.ring = 'manege';
+  p.pos = 0;
+  p.cash = 0;
+  p.largeIncome = 0;
+  p.largeStartIncome = 0;
+  p.largeLifestyle = 0;
+  p.largeDice = 2;
+  if (s.pending.kind !== 'end' && s.order[s.current] === p.id) s.pending = { kind: 'end' };
+  log(s, `⛓️ ${label} de trop : ${p.name} ne peut plus payer et retourne au Manège. Il ou elle reprend son métier de ${professionById(p.professionId).name.toLowerCase()}.`, p.id, 'bad');
+  toast(s, 'Retour au Manège', `${p.name} n'a pas pu payer et reprend le travail.`, p.id);
 }
 
 /** Patrimoine liquide : trésorerie, livret A et titres (valeur nette de revente). */
@@ -1417,7 +1507,8 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
         if (smart && p.cash >= (pd.price ?? opaPrice(cell)) * 1.2) return tryRun({ type: 'buy' });
         return tryRun({ type: 'pass' });
       }
-      if (smart && p.cash >= cell.cost && (!cell.dice || p.cash > 3 * cell.cost)) return tryRun({ type: 'buy' });
+      const reserve = (p.largeLifestyle ?? 0) * 6;
+      if (smart && p.cash - reserve >= cell.cost && (!cell.dice || p.cash > 3 * cell.cost)) return tryRun({ type: 'buy' });
       return tryRun({ type: 'pass' });
     }
     case 'large_dream':

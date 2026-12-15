@@ -49,10 +49,10 @@ export const LARGE: LargeCell[] = [
   B('Parc photovoltaïque', 250000, 11000, '☀️'), { kind: 'don' },
   B('Résidence étudiante', 175000, 8500, '🏢'), D('cirque'),
   B('Réseau de laveries', 75000, 3500, '🧺'), { kind: 'controle' },
-  B('Brevet médical (dé : 5 ou 6)', 50000, 20000, '🧬', { dice: [5, 6] }), D('chateau'),
+  B('Brevet médical (dé : 5 ou 6)', 50000, 6000, '🧬', { dice: [5, 6] }), D('chateau'),
   B('Studio d\'animation', 120000, 6000, '🎞️'), B('Hôtel de charme', 300000, 13000, '🏨'),
   { kind: 'proces' }, D('ong'),
-  B('Franchise de salles de sport', 150000, 7000, '🏋️'), B('Film indépendant (dé : 6)', 40000, 15000, '🎬', { dice: [6] }),
+  B('Franchise de salles de sport', 150000, 7000, '🏋️'), B('Film indépendant (dé : 6)', 40000, 5000, '🎬', { dice: [6] }),
   D('vignoble'), { kind: 'krach' },
   B('Domaine viticole en fermage', 200000, 8000, '🍷'), B('Clinique vétérinaire', 125000, 6500, '🐕'),
   D('refuge'), { kind: 'divorce' },
@@ -63,8 +63,8 @@ export const LARGE: LargeCell[] = [
 
 export const LARGE_EVENT_INFO: Record<LargeEvent['kind'], { label: string; icon: string; help: string }> = {
   don: { label: 'Mécénat', icon: '🤝', help: 'Donnez 10 % de votre rente mensuelle : vous choisirez ensuite 1, 2 ou 3 dés à chaque tour.' },
-  controle: { label: 'Contrôle fiscal', icon: '🧾', help: 'Redressement : vous perdez 20 % de votre patrimoine liquide (trésorerie, livret A et titres).' },
-  proces: { label: 'Procès', icon: '⚖️', help: 'Un litige commercial tourne mal : vous perdez 25 % de votre patrimoine liquide.' },
-  divorce: { label: 'Divorce', icon: '💔', help: 'Partage de la communauté : vous perdez 40 % de votre patrimoine liquide.' },
+  controle: { label: 'Contrôle fiscal', icon: '🧾', help: 'Redressement et pénalités : 12 mois de rente à payer. Faute de liquidités, vos entreprises sont vendues en urgence à moitié prix, et si cela ne suffit pas, retour au Manège.' },
+  proces: { label: 'Procès', icon: '⚖️', help: 'Un litige commercial tourne mal : 18 mois de rente de dommages et intérêts. Faute de liquidités, vente en urgence de vos entreprises, puis retour au Manège.' },
+  divorce: { label: 'Divorce', icon: '💔', help: 'Prestation compensatoire : 30 mois de rente. Faute de liquidités, vente en urgence de vos entreprises, puis retour au Manège.' },
   krach: { label: 'Krach', icon: '📉', help: 'Krach boursier pour tout le monde : les actions perdent 20 %, les cryptos 40 %.' },
 };

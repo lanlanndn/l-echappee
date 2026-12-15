@@ -4,7 +4,7 @@ import { computeSheet, fmt, LIVRET_CAP, INSURANCE_COST, GLI_RATE, payment, CONSO
 import { professionById } from '../engine/data/professions';
 import { DREAMS } from '../engine/data/board';
 import { INSTRUMENTS } from '../engine/data/instruments';
-import { dreamCost, quoteHoldingSale, FEE, playerById } from '../engine/game';
+import { dreamCost, dreamReady, quoteHoldingSale, FEE, playerById } from '../engine/game';
 import { pct } from './hooks';
 import { MarketOverview, StockChart, SERIES, priceSeries } from './StockCharts';
 
@@ -37,9 +37,11 @@ export function Sheet({ s, p, editable, act }: { s: GameState; p: Player; editab
             <div><span>Trésorerie</span><b>{fmt(p.cash)}</b></div>
             <div><span>Rente mensuelle</span><b class="good">{fmt(p.largeIncome)}</b></div>
             <div><span>Objectif de rente</span><b>{fmt(p.largeStartIncome + s.settings.largeGoal)}</b></div>
+            <div><span>Train de vie</span><b class="bad">−{fmt(p.largeLifestyle ?? 0)}</b></div>
+            <div><span>Projet de vie</span><b>{p.dreamBought ? 'Réalisé' : dreamReady(p) ? 'Prêt à financer' : 'Après un tour complet'}</b></div>
           </div>
           <div class="meter" title="Progression vers l'objectif"><div style={{ width: `${Math.min(100, ((p.largeIncome - p.largeStartIncome) / s.settings.largeGoal) * 100)}%` }} /></div>
-          <p class="tiny">Gagnez en achetant votre projet de vie, ou en augmentant votre rente de {fmt(s.settings.largeGoal)} par mois.</p>
+          <p class="tiny">Gagnez en achetant votre projet de vie, ou en augmentant votre rente de {fmt(s.settings.largeGoal)} par mois. Gardez de la trésorerie : un coup dur que vous ne pouvez pas payer fait vendre vos entreprises à moitié prix, puis vous renvoie au Manège.</p>
         </div>
       ) : (
         <div class="card">
