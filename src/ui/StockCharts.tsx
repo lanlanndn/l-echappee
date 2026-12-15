@@ -11,17 +11,35 @@ export const SERIES = Object.fromEntries(INSTRUMENTS.map((i, k) => [i.symbol, `v
 
 export interface PricePoint { m: number; label: string; prices: Record<string, number>; ph?: EcoPhase }
 
-/** Cours relevés à chaque tour (instantanés), plus le cours actuel s'il a bougé depuis. */
+/** Cours relevés chaque mois (trois points par tour), plus le cours actuel s'il a bougé depuis. */
 export function priceSeries(s: GameState): PricePoint[] {
-  const pts: PricePoint[] = s.history
-    .filter((h) => h.prices)
-    .map((h) => ({ m: h.m, label: h.m === s.history[0]?.m ? `Début (${turnLabel(h.m)})` : turnLabel(h.m), prices: h.prices!, ph: h.ph }));
+  const pts: PricePoint[] = [];
+  for (const h of s.history) {
+    if (!h.prices) continue;
+    h.pm?.forEach((prices, k) => pts.push({ m: h.m, label: `${turnLabel(h.m)}, mois ${k + 1}`, prices, ph: h.ph }));
+    pts.push({ m: h.m, label: h.m === s.history[0]?.m ? `Début (${turnLabel(h.m)})` : turnLabel(h.m), prices: h.prices, ph: h.ph });
+  }
   const now = s.economy.prices;
   const last = pts[pts.length - 1];
   if (!last || INSTRUMENTS.some((i) => last.prices[i.symbol] !== now[i.symbol])) {
     pts.push({ m: s.month, label: `Maintenant (${turnLabel(s.month)})`, prices: { ...now }, ph: s.economy.phase });
   }
   return pts;
+}
+
+/** Premier cours connu de chaque titre (Novalis : son prix d'introduction en bourse). */
+export function firstPrices(pts: PricePoint[], s?: GameState): Record<string, number> {
+  const out: Record<string, number> = { ...s?.economy.ipoPrices };
+  for (const p of pts) for (const [k, v] of Object.entries(p.prices)) if (out[k] === undefined && v !== undefined) out[k] = v;
+  return out;
+}
+
+/** Graduations d'une échelle logarithmique : 1, 2, 5 × 10ⁿ, plus fines si l'écart est faible. */
+function logTicks(min: number, max: number): number[] {
+  const steps = max / min < 2.5 ? [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5] : max / min < 8 ? [1, 1.5, 2, 3, 5, 7.5] : [1, 2, 5];
+  const out: number[] = [];
+  for (let d = 10 ** Math.floor(Math.log10(min)); d <= max; d *= 10) for (const k of steps) if (k * d >= min && k * d <= max) out.push(k * d);
+  return out.length > 6 ? out.filter((_, i) => i % Math.ceil(out.length / 6) === 0 || out[i] === 100) : out;
 }
 
 const euro = (v: number) => `${v.toLocaleString('fr-FR', { maximumFractionDigits: v < 100 ? 2 : 0 })} €`;
@@ -79,16 +97,18 @@ export function MarketOverview({ s }: { s: GameState }) {
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const { ref, w } = useWidth(720);
   const W = Math.max(260, w), H = W < 520 ? 220 : 280, L = 40, R = 10, T = 12, B = 26;
-  const shown = INSTRUMENTS.filter((i) => !hidden[i.symbol]);
-  const base = pts[0].prices;
-  const idx = (k: number, sym: string) => (pts[k].prices[sym] / base[sym]) * 100;
-  const vals = pts.flatMap((_, k) => shown.map((i) => idx(k, i.symbol)));
+  const base = firstPrices(pts, s);
+  const all = INSTRUMENTS.filter((i) => base[i.symbol] !== undefined);
+  const shown = all.filter((i) => !hidden[i.symbol]);
+  const idx = (k: number, sym: string) => (pts[k].prices[sym] === undefined ? undefined : (pts[k].prices[sym] / base[sym]) * 100);
+  const vals = pts.flatMap((_, k) => shown.map((i) => idx(k, i.symbol))).filter((v): v is number => v !== undefined);
+  // Échelle logarithmique : une hausse de 50 % et une baisse d'un tiers ont la même hauteur, quel que soit le titre.
   let min = Math.min(100, ...vals), max = Math.max(100, ...vals);
-  const pad = (max - min) * 0.08 || 10;
-  min = Math.max(0, min - pad); max += pad;
+  min = min / Math.pow(max / min, 0.06); max = max * Math.pow(max / min, 0.06);
+  if (max / min < 1.3) { min /= 1.1; max *= 1.1; }
   const x = (k: number) => L + (pts.length < 2 ? (W - L - R) / 2 : (k / (pts.length - 1)) * (W - L - R));
-  const y = (v: number) => T + (1 - (v - min) / (max - min)) * (H - T - B);
-  const ticks = niceTicks(min, max, 4);
+  const y = (v: number) => T + (1 - Math.log(v / min) / Math.log(max / min)) * (H - T - B);
+  const ticks = logTicks(min, max);
   const { i: hov, on } = useHover(pts.length, x(0), x(pts.length - 1), W);
   const tipLeft = hov !== null && x(hov) > W * 0.6;
 
@@ -96,10 +116,10 @@ export function MarketOverview({ s }: { s: GameState }) {
     <div class="card chart-card">
       <div class="row">
         <h3 class="spacer">Tous les titres depuis le début</h3>
-        <span class="tiny">Base 100 au premier tour</span>
+        <span class="tiny">Base 100 au premier cours, échelle logarithmique</span>
       </div>
       <div class="legend" role="group" aria-label="Afficher ou masquer un titre">
-        {INSTRUMENTS.map((inst) => {
+        {all.map((inst) => {
           const perf = pts[pts.length - 1].prices[inst.symbol] / base[inst.symbol] - 1;
           return (
             <button class={`legend-item ${hidden[inst.symbol] ? 'off' : ''}`} aria-pressed={!hidden[inst.symbol]}
@@ -116,18 +136,21 @@ export function MarketOverview({ s }: { s: GameState }) {
           {ticks.map((t) => (
             <g>
               <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} class={t === 100 ? 'axis-base' : 'grid'} />
-              <text x={L - 6} y={y(t) + 4} text-anchor="end" class="axis-label">{t}</text>
+              <text x={L - 6} y={y(t) + 4} text-anchor="end" class="axis-label">{t.toLocaleString('fr-FR')}</text>
             </g>
           ))}
           <text x={L} y={H - 8} class="axis-label">{pts[0].label.replace(/^Début \((.*)\)$/, '$1')}</text>
           {pts.length > 1 && <text x={W - R} y={H - 8} text-anchor="end" class="axis-label">{turnLabel(pts[pts.length - 1].m)}</text>}
-          {shown.map((inst) => pts.length > 1
-            ? <polyline class="series" style={{ stroke: SERIES[inst.symbol] }} points={pts.map((_, k) => `${x(k)},${y(idx(k, inst.symbol))}`).join(' ')} />
-            : <circle cx={x(0)} cy={y(100)} r={4} style={{ fill: SERIES[inst.symbol] }} />)}
+          {shown.map((inst) => {
+            const line = pts.flatMap((_, k) => { const v = idx(k, inst.symbol); return v === undefined ? [] : [`${x(k)},${y(v)}`]; });
+            return line.length > 1
+              ? <polyline class="series" style={{ stroke: SERIES[inst.symbol] }} points={line.join(' ')} />
+              : <circle cx={x(pts.length - 1)} cy={y(100)} r={4} style={{ fill: SERIES[inst.symbol] }} />;
+          })}
           {hov !== null && (
             <g>
               <line x1={x(hov)} x2={x(hov)} y1={T} y2={H - B} class="crosshair" />
-              {shown.map((inst) => <circle cx={x(hov)} cy={y(idx(hov, inst.symbol))} r={4.5} class="hover-dot" style={{ fill: SERIES[inst.symbol] }} />)}
+              {shown.map((inst) => { const v = idx(hov, inst.symbol); return v !== undefined && <circle cx={x(hov)} cy={y(v)} r={4.5} class="hover-dot" style={{ fill: SERIES[inst.symbol] }} />; })}
             </g>
           )}
         </svg>
@@ -135,12 +158,12 @@ export function MarketOverview({ s }: { s: GameState }) {
           <div class="chart-tip" style={{ left: `${(x(hov) / W) * 100}%`, transform: tipLeft ? 'translateX(calc(-100% - 12px))' : 'translateX(12px)' }}>
             <b>{pts[hov].label}</b>
             {pts[hov].ph && <div class="tiny">{PHASES[pts[hov].ph!].label}</div>}
-            {shown.slice().sort((a, b) => idx(hov, b.symbol) - idx(hov, a.symbol)).map((inst) => (
+            {shown.filter((i) => idx(hov, i.symbol) !== undefined).sort((a, b) => idx(hov, b.symbol)! - idx(hov, a.symbol)!).map((inst) => (
               <div class="tip-row">
                 <span class="key-swatch" style={{ background: SERIES[inst.symbol] }} />
                 <span class="spacer">{inst.name.replace(/ \(.*\)$/, '')}</span>
                 <span class="num">{euro(pts[hov].prices[inst.symbol])}</span>
-                <span class={`num ${idx(hov, inst.symbol) >= 100 ? 'good' : 'bad'}`}>{signed(idx(hov, inst.symbol) / 100 - 1)}</span>
+                <span class={`num ${idx(hov, inst.symbol)! >= 100 ? 'good' : 'bad'}`}>{signed(idx(hov, inst.symbol)! / 100 - 1)}</span>
               </div>
             ))}
           </div>
@@ -154,7 +177,7 @@ export function MarketOverview({ s }: { s: GameState }) {
 // ---------------------------------------------------------------- courbe d'un titre
 
 export function StockChart({ s, symbol, avgPrice }: { s: GameState; symbol: string; avgPrice?: number }) {
-  const pts = priceSeries(s);
+  const pts = priceSeries(s).filter((p) => p.prices[symbol] !== undefined);
   const { ref, w } = useWidth(320);
   const W = Math.max(200, w), H = 110, L = 4, R = 4, T = 14, B = 14;
   const vals = pts.map((p) => p.prices[symbol]);
@@ -206,14 +229,4 @@ export function StockChart({ s, symbol, avgPrice }: { s: GameState; symbol: stri
       )}
     </div>
   );
-}
-
-/** Graduations « rondes » pour l'axe vertical. */
-function niceTicks(min: number, max: number, n: number): number[] {
-  const raw = (max - min) / n;
-  const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((k) => k >= raw) ?? raw;
-  const out: number[] = [];
-  for (let t = Math.ceil(min / step) * step; t <= max; t += step) out.push(Math.round(t * 100) / 100);
-  return out;
 }

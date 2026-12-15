@@ -107,6 +107,12 @@ export interface Economy {
   reIndex: number; // indice des prix immobiliers (1 = départ)
   prices: Record<string, number>;
   dividends: Record<string, number>; // dividende mensuel brut par titre
+  cpi?: number; // indice des prix à la consommation (1 = départ), absent dans les anciennes sauvegardes
+  fear?: number; // multiplicateur de volatilité du marché (1 = normal), monte après les chocs puis retombe
+  trend?: Record<string, number>; // rendement du mois précédent hors conjoncture, prolongé par l'élan (momentum)
+  ipoPrices?: Record<string, number>; // prix d'introduction en bourse de chaque titre introduit en cours de partie
+  young?: Record<string, { age: number; dir: 1 | -1 }>; // titres récemment introduits : mois de cotation et sens du premier mois
+  ipo?: string; // titre tout juste introduit en bourse : son premier mois de cotation tranche (envol ou chute)
 }
 
 export interface LogEntry {
@@ -141,6 +147,7 @@ export interface Snapshot {
   m: number;
   data: Record<string, { netWorth: number; passive: number; expenses: number; cash: number }>;
   prices?: Record<string, number>; // cours des titres à ce tour (absent dans les anciennes sauvegardes)
+  pm?: Record<string, number>[]; // cours des mois intermédiaires du tour (un tour = 3 mois)
   re?: number; // indice immobilier
   ph?: EcoPhase; // phase économique
 }

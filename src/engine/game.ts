@@ -3,7 +3,7 @@
 
 import type { Action, ApportChoice, Debt, GameState, Player, Property, Settings } from './types';
 import { die, next, shuffle, pick } from './rng';
-import { initEconomy, stepEconomy, PHASES } from './economy';
+import { initEconomy, stepEconomy, PHASES, basePrice, scare } from './economy';
 import { PROFESSIONS, professionById } from './data/professions';
 import { MANEGE, LARGE, DREAMS, LARGE_SMALL } from './data/board';
 import type { LargeBusiness, LargeDreamCell } from './data/board';
@@ -402,9 +402,13 @@ function advance(s: GameState) {
 
 function newMonth(s: GameState) {
   s.month++;
-  for (let m = 0; m < MONTHS_PER_TURN; m++) for (const msg of stepEconomy(s.economy, s)) log(s, msg, undefined, 'info');
+  const pm: Record<string, number>[] = [];
+  for (let m = 0; m < MONTHS_PER_TURN; m++) {
+    for (const msg of stepEconomy(s.economy, s)) log(s, msg, undefined, 'info');
+    if (m < MONTHS_PER_TURN - 1) pm.push({ ...s.economy.prices });
+  }
   if ((s.month - 1) % 4 === 0) yearEnd(s);
-  snapshot(s);
+  snapshot(s, pm);
   const alive = active(s);
   if (alive.length === 0) return endGame(s, null, 'Tous les joueurs ont fait faillite.');
   if (alive.length === 1 && s.players.length > 1) return endGame(s, alive[0].id, 'Dernier joueur encore solvable.');
@@ -445,7 +449,7 @@ function yearEnd(s: GameState) {
   }
 }
 
-function snapshot(s: GameState) {
+function snapshot(s: GameState, pm?: Record<string, number>[]) {
   const data: Record<string, { netWorth: number; passive: number; expenses: number; cash: number }> = {};
   for (const p of s.players) {
     const sh = computeSheet(p, s);
@@ -456,7 +460,7 @@ function snapshot(s: GameState) {
       cash: round(p.cash),
     };
   }
-  s.history.push({ m: s.month, data, prices: { ...s.economy.prices }, re: s.economy.reIndex, ph: s.economy.phase });
+  s.history.push({ m: s.month, data, prices: { ...s.economy.prices }, ...(pm?.length ? { pm } : {}), re: s.economy.reIndex, ph: s.economy.phase });
 }
 
 function amortize(bal: number, pay: number, rate: number) {
@@ -820,14 +824,26 @@ function applyImprevu(s: GameState, p: Player) {
 // ---------------------------------------------------------------- affaires
 
 function pickDeal(s: GameState, p: Player, size: 'small' | 'big') {
-  const id = draw(s, size);
+  let id = draw(s, size);
+  // Une introduction en bourse n'a lieu qu'une fois : si le titre est déjà coté, on pioche la carte suivante.
+  if (dealById(id).stock?.ipo && s.economy.prices[dealById(id).stock!.symbol] !== undefined) id = draw(s, size);
   const card = dealById(id);
   if (card.stock && card.type === 'stock') {
     const e = s.economy;
     const sym = card.stock.symbol;
-    e.prices[sym] = round((card.stock.price ?? e.prices[sym] * (card.stock.mult ?? 1)) * 100) / 100;
-    s.stockLocks = { ...s.stockLocks, [sym]: p.id };
-    log(s, `📊 ${card.title} : le cours passe à ${e.prices[sym].toLocaleString('fr-FR')} €. ${p.name} est seul·e à pouvoir acheter ce titre jusqu'à son prochain tour ; les autres peuvent vendre.`, p.id, 'info');
+    if (card.stock.ipo && e.prices[sym] === undefined) {
+      e.prices[sym] = round(basePrice(e, sym) * 100) / 100;
+      e.ipo = sym;
+      e.ipoPrices = { ...e.ipoPrices, [sym]: e.prices[sym] };
+      s.stockLocks = { ...s.stockLocks, [sym]: p.id };
+      log(s, `🔔 ${card.title} à ${e.prices[sym].toLocaleString('fr-FR')} € le titre. ${p.name} est seul·e à pouvoir souscrire jusqu'à son prochain tour ; le premier mois de cotation tranchera : envol ou chute.`, p.id, 'info');
+    } else {
+      const before = e.prices[sym];
+      e.prices[sym] = round(before * (card.stock.mult ?? 1) * 100) / 100;
+      if ((card.stock.mult ?? 1) < 0.7) scare(e, 0.2);
+      s.stockLocks = { ...s.stockLocks, [sym]: p.id };
+      log(s, `📊 ${card.title} : le cours passe de ${before.toLocaleString('fr-FR')} € à ${e.prices[sym].toLocaleString('fr-FR')} €. ${p.name} est seul·e à pouvoir acheter ce titre jusqu'à son prochain tour ; les autres peuvent vendre.`, p.id, 'info');
+    }
   }
   s.pending = { kind: 'deal', cardId: id, size, buyer: p.id };
 }
@@ -958,6 +974,7 @@ function drawMarket(s: GameState, p: Player) {
         if (sym === 'SCPI') continue;
         e.prices[sym] = round(e.prices[sym] * (sym === 'CRYPTO' ? fx.crypto : fx.mult) * 100) / 100;
       }
+      if (fx.mult < 1) scare(e, 0.6);
       return;
     case 'dividend':
       e.dividends[fx.symbol] = round(e.dividends[fx.symbol] * fx.mult * 1000) / 1000;
@@ -1219,6 +1236,7 @@ export function resolveLarge(s: GameState, p: Player) {
       if (sym === 'SCPI') continue;
       e.prices[sym] = round(e.prices[sym] * (sym === 'CRYPTO' ? 0.6 : 0.8) * 100) / 100;
     }
+    scare(e, 0.6);
     log(s, `📉 Krach boursier déclenché par ${p.name} : toutes les actions perdent 20 %, les cryptos 40 %, pour tout le monde.`, p.id, 'bad');
     toast(s, 'Krach boursier', 'Toutes les actions perdent 20 % et les cryptos 40 %, pour tous les joueurs.', p.id);
     return;
@@ -1733,7 +1751,7 @@ function botDeal(s: GameState, p: Player, card: DealCard): Action | null {
     const qty = Math.floor(((p.cash - 8000) * 0.5) / price);
     return qty > 0 ? { type: 'buy', qty } : null;
   }
-  const base = instrument(sym).price;
+  const base = basePrice(s.economy, sym);
   if (sym !== 'CRYPTO' && price <= base * 0.75) {
     const qty = Math.floor((p.cash * 0.3) / price);
     return qty > 0 ? { type: 'buy', qty } : null;
