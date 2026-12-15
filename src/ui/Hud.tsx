@@ -47,7 +47,7 @@ export function Summary({ s, p, onOpen }: { s: GameState; p: Player; onOpen: (v:
           <span class="big-num">{pct(Math.min(1, ratio))}</span>
         </div>
         {large ? (
-          <p class="small muted">Rente <b class="num">{fmt(p.largeIncome)}</b> · objectif <b class="num">{fmt(p.largeStartIncome + s.settings.largeGoal)}</b> par mois</p>
+          <p class="small muted">Rente <b class="num">{fmt(p.largeIncome)}</b> · objectif <b class="num">{fmt(p.largeStartIncome + s.settings.largeGoal)}</b> par mois · train de vie <b class="num">{fmt(p.largeLifestyle ?? 0)}</b></p>
         ) : (
           <p class="small muted">Revenu passif <b class="num">{fmt(sh.passiveNet)}</b> sur <b class="num">{fmt(sh.lifeExpenses)}</b> de dépenses</p>
         )}

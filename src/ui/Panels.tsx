@@ -180,9 +180,9 @@ export function Rules({ onClose }: { onClose: () => void }) {
         <p>Chaque joueur commence avec un métier, un salaire, des dépenses et des dettes. Il tourne sur <b>le Manège</b> : il travaille pour payer ses factures. Pour s'en échapper, il faut acheter des <b>actifs</b> qui rapportent sans travailler.</p>
         <h3>Gagner</h3>
         <ul>
-          <li>Sortir du Manège : votre <b>revenu passif net d'impôt</b> couvre vos <b>dépenses</b>. Vous rejoignez alors le Grand Large avec un capital de 100 fois votre revenu passif.</li>
+          <li>Sortir du Manège : votre <b>revenu passif net d'impôt</b> couvre vos <b>dépenses</b>. Vous rejoignez alors le Grand Large et levez auprès d'investisseurs un capital de plusieurs mois de rente (50 par défaut). Si vous retombez au Manège puis en ressortez, ils ne mettent plus que 12 mois de rente.</li>
           <li>Sur le Grand Large, gagnez en achetant votre <b>projet de vie</b>, ou en augmentant votre rente de l'objectif fixé (20 000 €/mois par défaut).</li>
-          <li><b>Sprint final</b> : dès que le premier joueur sort du Manège, la partie s'arrête quelques tours plus tard (6 par défaut). Les autres ont jusque-là pour s'échapper à leur tour. Le jeu prévient 3 tours avant la fin, puis au dernier tour.</li>
+          <li><b>Sprint final</b> : dès que le premier joueur sort du Manège, il reste un nombre de tours fixe (12 par défaut), quitte à prolonger la partie au-delà de la durée prévue : le Grand Large a le temps de se jouer. Les autres ont jusque-là pour s'échapper à leur tour. Le jeu prévient 3 tours avant la fin, puis au dernier tour.</li>
           <li>Si le temps imparti s'écoule, ou si l'hôte termine la partie, le joueur le plus avancé gagne : d'abord le Grand Large, puis le meilleur ratio de liberté, puis le meilleur patrimoine net.</li>
         </ul>
         <h3>Un tour = un trimestre</h3>
@@ -213,11 +213,11 @@ export function Rules({ onClose }: { onClose: () => void }) {
         </ul>
         <h3>Le Grand Large</h3>
         <ul>
-          <li>À chaque tour, vous touchez 3 mois de rente, plus les dividendes et intérêts nets de vos placements. Plus de dépenses ni d'impôt sur le revenu.</li>
-          <li><b>Entreprises</b> : achetez-les pour augmenter votre rente. Certaines sont des paris (il faut faire 5 ou 6 au dé) : en cas d'échec, la mise est perdue.</li>
+          <li>À chaque tour, vous touchez 3 mois de rente, plus les dividendes et intérêts nets de vos placements. Vous ne travaillez plus, mais il faut toujours vivre : votre <b>train de vie</b> (logement, vie courante, enfants, prévoyance, sans les crédits) est prélevé et suit l'inflation.</li>
+          <li><b>Entreprises</b> : achetez-les pour augmenter votre rente. Certaines sont des paris (brevet, film, start-up : il faut faire 5 ou 6 au dé) : en cas d'échec, la mise est perdue.</li>
           <li><b>OPA</b> : si vous tombez sur l'entreprise d'un adversaire, vous pouvez la lui racheter à 1,5 fois sa valeur. Il ne peut pas refuser : il encaisse le prix et perd la rente.</li>
-          <li><b>Projet de vie</b> : tombez sur sa case avec assez de trésorerie pour l'acheter et gagner.</li>
-          <li><b>Aléas</b> : contrôle fiscal (−20 %), procès (−25 %) et divorce (−40 %) frappent tout votre patrimoine liquide, trésorerie, livret A et titres compris. Le krach fait chuter la bourse de tout le monde.</li>
+          <li><b>Projet de vie</b> : il faut d'abord boucler un tour complet du Grand Large (études, permis, montage financier). Ensuite, tombez sur sa case avec assez de trésorerie pour l'acheter et gagner.</li>
+          <li><b>Coups durs</b> : contrôle fiscal (12 mois de rente), procès (18 mois) et divorce (30 mois, une seule fois par joueur). On paie avec la trésorerie, puis le livret A et les titres. Si cela ne suffit pas, vos entreprises sont vendues en urgence à moitié prix, et si cela ne suffit toujours pas, vous <b>retournez au Manège</b> reprendre votre métier. Le train de vie fonctionne de la même façon. Le krach fait chuter la bourse de tout le monde.</li>
           <li><b>Mécénat</b> : donnez 10 % de votre rente mensuelle, puis choisissez 1, 2 ou 3 dés à chaque tour pour viser les bonnes cases.</li>
         </ul>
         <div class="row" style={{ marginTop: 14 }}><button class="primary" onClick={onClose}>Compris !</button></div>
