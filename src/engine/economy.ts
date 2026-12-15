@@ -114,6 +114,13 @@ function stepPrices(e: Economy, h: RngHolder, cfg: (typeof PHASES)[EcoPhase], ou
       continue;
     }
     let r = inst.beta * market + fear * inst.vol * gauss(h) + (inst.momentum ?? 0) * (trend[sym] ?? 0);
+    // Hors de la fourchette habituelle : rappel en proportion de l'écart, et une bulle trop gonflée finit par éclater.
+    const dev = p > hi ? Math.log(p / hi) : p < lo ? Math.log(p / lo) : 0;
+    r -= 0.2 * dev;
+    if (dev > 0 && next(h) < Math.min(0.4, dev * 0.7)) {
+      r -= 0.25 + next(h) * 0.3;
+      out.push(`💥 ${inst.name} : la bulle éclate, le cours dégringole.`);
+    }
     if (inst.jump && next(h) < inst.jump.p) r += inst.jump.size * (next(h) < 0.5 ? -1 : 1) * (0.6 + next(h) * 0.8);
     if (e.ipo === sym) {
       // Premier mois de cotation : une chance sur deux de s'envoler ou de chuter.
@@ -125,12 +132,8 @@ function stepPrices(e: Economy, h: RngHolder, cfg: (typeof PHASES)[EcoPhase], ou
         ? `🚀 ${inst.name} : premier mois de cotation triomphal, le cours est multiplié par ${mult.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}.`
         : `💥 ${inst.name} : l'introduction en bourse tourne mal, le cours perd ${Math.round((1 - mult) * 100)} %.`);
     }
-    trend[sym] = r - inst.beta * cfg.drift;
-    let np = p * Math.exp(r);
-    // Rappel doux vers la fourchette habituelle (indexée sur l'inflation).
-    if (np < lo) np += (lo - np) * 0.12;
-    if (np > hi) np -= (np - hi) * 0.12;
-    e.prices[sym] = Math.max(0.5, Math.round(np * 100) / 100);
+    trend[sym] = Math.max(-0.3, Math.min(0.3, r - inst.beta * cfg.drift));
+    e.prices[sym] = Math.max(0.5, Math.round(p * Math.exp(r) * 100) / 100);
   }
 
   // Dividendes : ils reviennent peu à peu vers leur niveau normal, indexé sur l'inflation (demi-vie ≈ 2 ans).
