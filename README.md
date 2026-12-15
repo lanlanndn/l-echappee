@@ -23,6 +23,7 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
   - LMNP ;
   - plus-values immobilières.
 - **Conjoncture commune** : expansion, surchauffe, récession, reprise. Elle fait bouger les taux, la bourse, l'immobilier et le chômage, et des indicateurs avancés l'annoncent à l'avance.
+- **Bourse vivante** : huit titres fictifs (ETF Monde, énergie, luxe, banque, biotech, crypto, SCPI, et Novalis, une jeune pousse d'IA). Les cours suivent un marché commun, avec une volatilité qui monte après les krachs et en récession, des nouvelles soudaines, et des bulles qui gonflent puis éclatent. Les fourchettes habituelles et les dividendes suivent l'inflation. Novalis entre en bourse par une carte : une chance sur deux que les premiers mois soient une envolée ou une chute, puis le titre se stabilise.
 - **Inflation annuelle** : les loyers sont indexés sur l'IRL et les salaires suivent partiellement.
 - **Découvert renouvelable à 19 %** si un paiement n'est pas couvert, puis surendettement.
 - **Autres systèmes** : chômage indemnisé (ARE), formation, livret A, prévoyance, garantie loyers impayés, DPE.
