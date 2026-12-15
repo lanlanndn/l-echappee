@@ -194,6 +194,7 @@ export function Rules({ onClose }: { onClose: () => void }) {
           <li>Ensuite, vous pouvez agir librement (bourse, livret A, emprunt, remboursement, assurances), puis vous finissez votre tour.</li>
           <li>Un minuteur fait passer automatiquement les décisions facultatives si un joueur s'absente.</li>
           <li>Un joueur qui arrive en cours de partie reprend la place d'un robot, avec sa fiche et ses biens.</li>
+          <li><b>Carte d'Angers</b> : les biens et les commerces de quartier sont situés dans le centre d'Angers. Sur la maquette 3D, un bâtiment libre est blanc ; acheté, il prend la couleur de son propriétaire. Cliquez sur la carte (ou sur la vignette « Angers 3D » sur téléphone) pour voir qui possède quoi.</li>
         </ul>
         <h3>Ce qui change de la vraie vie… et ce qui n'en change pas</h3>
         <ul>
