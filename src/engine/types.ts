@@ -43,6 +43,18 @@ export interface Holding {
   avgPrice: number;
 }
 
+/** Registre de la bourse d'un joueur : de quoi calculer la performance totale (absent des anciennes sauvegardes). */
+export interface MarketLedger {
+  bought: number; // argent placé en titres, frais d'achat compris (titres offerts par une carte : à leur cours)
+  sold: number; // produit des ventes, avant impôt
+  realized: number; // plus-values réalisées (moins-values en négatif), avant impôt
+  dividends: number; // dividendes et loyers de SCPI reçus, bruts
+  fees: number; // frais d'achat et de vente
+  taxes: number; // impôt payé sur les plus-values
+  since: number | null; // mois du premier achat
+  partial?: boolean; // registre ouvert en cours de partie : l'historique d'avant manque
+}
+
 export interface Business {
   id: string;
   name: string;
@@ -99,6 +111,7 @@ export interface Player {
   debts: Debt[];
   properties: Property[];
   holdings: Holding[];
+  market?: MarketLedger; // registre de la bourse
   livretA: number;
   businesses: Business[];
   loansGiven: { debtorId: string; debtId: string }[];

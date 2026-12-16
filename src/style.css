@@ -572,6 +572,23 @@ button.pill.paused { cursor: pointer; }
   .org-assets li > .num { flex: 1; }
 }
 
+/* Tableau de bord du portefeuille (onglet Bourse) */
+.pf { gap: 10px; }
+.pf-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.pf-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); min-width: 0; }
+.pf-big { font-size: 1.35rem; font-weight: 700; font-family: var(--display); line-height: 1.2; }
+.pf-details { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.pf-line { margin: 0; }
+.pf-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--line); }
+.pf-bar > span { display: block; height: 100%; }
+.pf-bar > span + span { border-left: 2px solid var(--surface); }
+.pf-keys { display: flex; flex-wrap: wrap; row-gap: 2px; }
+@media (max-width: 560px) {
+  .pf-tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pf-tile { padding: 8px 10px; }
+  .pf-big { font-size: 1.1rem; }
+}
+
 /* Baromètre de l'économie (onglet Bourse) */
 .baro-charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 16px; }
 .baro-mini { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
