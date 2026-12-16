@@ -255,7 +255,8 @@ function Mini({ title, value, series, colors, names, fmtv }: {
   const y = (v: number) => T + (1 - (v - min) / (max - min)) * (H - T - B);
   return (
     <div class="baro-mini">
-      <div class="row"><span class="tiny spacer">{title}</span><b class="num small">{value}</b></div>
+      <span class="tiny ellipsis" title={title}>{title}</span>
+      <b class="num small">{value}</b>
       {n > 1 && (
         <svg viewBox={`0 0 ${W} ${H}`} class="chart spark" role="img" aria-label={`${title} : de ${fmtv(series[0][0])} à ${fmtv(series[0][n - 1])}`}>
           {series.map((sr, i) => <polyline class="series" style={{ stroke: colors[i] }} points={sr.map((v, k) => `${x(k)},${y(v)}`).join(' ')} />)}
@@ -284,7 +285,7 @@ export function Barometer({ s }: { s: GameState }) {
         <span class="tiny">{ph.icon} {ph.label}{e.ecbIn ? ` · prochaine réunion de la BCE dans ${e.ecbIn} mois` : ''}</span>
       </div>
       <div class="baro-charts">
-        <Mini title="Taux BCE et taux à 10 ans" value={`${pctx(now.ecb)} · ${pctx(now.lt)}`} series={[series.map((v) => v.ecb), series.map((v) => v.lt)]}
+        <Mini title="Taux BCE et à 10 ans" value={`${pctx(now.ecb)} · ${pctx(now.lt)}`} series={[series.map((v) => v.ecb), series.map((v) => v.lt)]}
           colors={['var(--s7)', 'var(--s1)']} names={['BCE', '10 ans']} fmtv={(v) => pctx(v)} />
         <Mini title="Inflation sur un an" value={pctx(now.infl, 1)} series={[series.map((v) => v.infl)]} colors={['var(--s2)']} fmtv={(v) => pctx(v, 1)} />
         <Mini title="Prix de l'énergie (base 100)" value={now.oil.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} series={[series.map((v) => v.oil)]} colors={['var(--s9)']} fmtv={(v) => v.toFixed(0)} />

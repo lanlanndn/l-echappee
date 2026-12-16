@@ -573,7 +573,7 @@ button.pill.paused { cursor: pointer; }
 }
 
 /* Baromètre de l'économie (onglet Bourse) */
-.baro-charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 16px; }
+.baro-charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 16px; }
 .baro-mini { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .baro-key { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
 .baro-why { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
