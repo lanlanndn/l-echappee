@@ -3,7 +3,7 @@
 
 import type { Action, ApportChoice, Debt, GameState, Player, Property, Settings } from './types';
 import { die, next, shuffle, pick } from './rng';
-import { initEconomy, stepEconomy, PHASES, basePrice, scare } from './economy';
+import { initEconomy, stepEconomy, PHASES, basePrice, scare, marketSession, explainRound, shockStock, shockMarket, shockRate, shockFactor } from './economy';
 import { PROFESSIONS, professionById } from './data/professions';
 import { MANEGE, LARGE, DREAMS, LARGE_SMALL } from './data/board';
 import type { LargeBusiness, LargeDreamCell } from './data/board';
@@ -400,15 +400,23 @@ function advance(s: GameState) {
   settleLarge(s, currentPlayer(s));
   s.current = (s.current + 1) % s.order.length;
   if (s.current === 0) newMonth(s);
+  // Entre deux joueurs, la bourse vit aussi : une petite séance (sans tendance) prend sa part du bruit du trimestre.
+  else marketSession(s.economy, s, (MONTHS_PER_TURN * INTRA_SHARE) / (s.order.length - 1));
 }
+
+/** Part de la variance des cours d'un tour jouée entre les joueurs plutôt qu'aux trois mois de fin de tour. */
+const INTRA_SHARE = 0.25;
 
 function newMonth(s: GameState) {
   s.month++;
   const pm: Record<string, number>[] = [];
+  const noise = s.order.length > 1 ? 1 - INTRA_SHARE : 1;
   for (let m = 0; m < MONTHS_PER_TURN; m++) {
-    for (const msg of stepEconomy(s.economy, s)) log(s, msg, undefined, 'info');
+    for (const msg of stepEconomy(s.economy, s, noise)) log(s, msg, undefined, 'info');
     if (m < MONTHS_PER_TURN - 1) pm.push({ ...s.economy.prices });
   }
+  const why = explainRound(s.economy);
+  if (why) log(s, why, undefined, 'info');
   if ((s.month - 1) % 4 === 0) yearEnd(s);
   snapshot(s, pm);
   const alive = active(s);
@@ -462,7 +470,13 @@ function snapshot(s: GameState, pm?: Record<string, number>[]) {
       cash: round(p.cash),
     };
   }
-  s.history.push({ m: s.month, data, prices: { ...s.economy.prices }, ...(pm?.length ? { pm } : {}), re: s.economy.reIndex, ph: s.economy.phase });
+  const e = s.economy;
+  const ps = e.intra?.length ? e.intra : undefined;
+  e.intra = [];
+  s.history.push({
+    m: s.month, data, prices: { ...e.prices }, ...(ps ? { ps } : {}), ...(pm?.length ? { pm } : {}), re: e.reIndex, ph: e.phase,
+    eco: { ecb: e.ecb ?? 0, lt: e.lt ?? 0, infl: e.inflation, fear: e.fear ?? 1, oil: Math.round(Math.exp(e.oil ?? 0) * 1000) / 10 },
+  });
 }
 
 function amortize(bal: number, pay: number, rate: number) {
@@ -859,11 +873,11 @@ function pickDeal(s: GameState, p: Player, size: 'small' | 'big') {
       s.stockLocks = { ...s.stockLocks, [sym]: p.id };
       log(s, `🔔 ${card.title} à ${e.prices[sym].toLocaleString('fr-FR')} € le titre. ${p.name} est seul·e à pouvoir souscrire jusqu'à son prochain tour ; le premier mois de cotation tranchera : envol ou chute.`, p.id, 'info');
     } else {
-      const before = e.prices[sym];
-      e.prices[sym] = round(before * (card.stock.mult ?? 1) * 100) / 100;
-      if ((card.stock.mult ?? 1) < 0.7) scare(e, 0.2);
+      const mult = card.stock.mult ?? 1;
+      const sh = shockStock(e, sym, mult)!;
+      if (mult < 0.7) scare(e, 0.2);
       s.stockLocks = { ...s.stockLocks, [sym]: p.id };
-      log(s, `📊 ${card.title} : le cours passe de ${before.toLocaleString('fr-FR')} € à ${e.prices[sym].toLocaleString('fr-FR')} €. ${p.name} est seul·e à pouvoir acheter ce titre jusqu'à son prochain tour ; les autres peuvent vendre.`, p.id, 'info');
+      log(s, `📊 ${card.title} : le cours passe de ${sh.before.toLocaleString('fr-FR')} € à ${sh.after.toLocaleString('fr-FR')} €${cardTail(sh)}. ${p.name} est seul·e à pouvoir acheter ce titre jusqu'à son prochain tour ; les autres peuvent vendre.`, p.id, 'info');
     }
   }
   s.pending = { kind: 'deal', cardId: id, size, buyer: p.id };
@@ -970,6 +984,11 @@ function bid(s: GameState, p: Player, amount: number | null) {
 
 // ---------------------------------------------------------------- marché
 
+/** Fin du message d'une carte bourse : choc amorti, suite attendue. */
+function cardTail(sh: { damped: boolean; rest: number }) {
+  return `${sh.damped ? ' (choc amorti : le titre était déjà très bas)' : ''}${Math.abs(sh.rest) >= 0.01 ? `, et le mouvement devrait se prolonger les prochains mois` : ''}`;
+}
+
 function drawMarket(s: GameState, p: Player) {
   const c = marketById(draw(s, 'market'));
   const e = s.economy;
@@ -986,23 +1005,29 @@ function drawMarket(s: GameState, p: Player) {
       s.pending = { kind: 'market', cardId: c.id, waiting };
       return;
     }
-    case 'stock':
-      e.prices[fx.symbol] = round(e.prices[fx.symbol] * fx.mult * 100) / 100;
+    case 'stock': {
+      const sh = shockStock(e, fx.symbol, fx.mult);
+      if (sh) log(s, `📊 ${c.title} : le cours passe de ${sh.before.toLocaleString('fr-FR')} € à ${sh.after.toLocaleString('fr-FR')} €${cardTail(sh)}.`, p.id, 'info');
       if (c.id === 'm-banq-scandale') e.dividends.BANQ = round(e.dividends.BANQ * 50) / 100;
       return;
+    }
     case 'all_stocks':
-      for (const sym of Object.keys(e.prices)) {
-        if (sym === 'SCPI') continue;
-        e.prices[sym] = round(e.prices[sym] * (sym === 'CRYPTO' ? fx.crypto : fx.mult) * 100) / 100;
-      }
+      shockMarket(e, fx.mult, fx.crypto);
       if (fx.mult < 1) scare(e, 0.6);
       return;
+    case 'factor': {
+      const what = shockFactor(e, fx);
+      if (what) log(s, `📊 En bourse : ${what}.`, p.id, 'info');
+      return;
+    }
     case 'dividend':
       e.dividends[fx.symbol] = round(e.dividends[fx.symbol] * fx.mult * 1000) / 1000;
       return;
-    case 'rate':
-      e.mortgageRate = Math.min(0.07, Math.max(0.01, round((e.mortgageRate + fx.delta) * 10000) / 10000));
+    case 'rate': {
+      const what = shockRate(e, fx.delta);
+      if (what) log(s, `📊 En bourse : ${what}.`, p.id, 'info');
       return;
+    }
     case 'dpe_law':
       for (const o of owners) for (const pr of o.properties) {
         if (pr.dpe !== 'G' || pr.banned) continue;
@@ -1253,13 +1278,10 @@ export function resolveLarge(s: GameState, p: Player) {
   if (cell.kind === 'don') { s.pending = { kind: 'choice', cardId: 'c-large-don', source: 'cell' }; return; }
   if (cell.kind === 'krach') {
     const e = s.economy;
-    for (const sym of Object.keys(e.prices)) {
-      if (sym === 'SCPI') continue;
-      e.prices[sym] = round(e.prices[sym] * (sym === 'CRYPTO' ? 0.6 : 0.8) * 100) / 100;
-    }
+    shockMarket(e, 0.8, 0.6);
     scare(e, 0.6);
-    log(s, `📉 Krach boursier déclenché par ${p.name} : toutes les actions perdent 20 %, les cryptos 40 %, pour tout le monde.`, p.id, 'bad');
-    toast(s, 'Krach boursier', 'Toutes les actions perdent 20 % et les cryptos 40 %, pour tous les joueurs.', p.id);
+    log(s, `📉 Krach boursier déclenché par ${p.name} : toutes les actions perdent 20 %, les cryptos 40 %, pour tout le monde. L'or et les obligations d'État montent.`, p.id, 'bad');
+    toast(s, 'Krach boursier', 'Toutes les actions perdent 20 % et les cryptos 40 %, pour tous les joueurs. L\'or et les obligations d\'État montent.', p.id);
     return;
   }
   const label = { controle: 'Contrôle fiscal', proces: 'Procès', divorce: 'Divorce' }[cell.kind];
@@ -2001,6 +2023,19 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
           for (const x of props) { if (p.cash >= 0) break; tryRun({ type: 'large_sell', what: 'property', id: x.pr.id }); }
         }
         if (p.ring === 'large') botStructures(s, p, tryRun);
+        // Valeurs refuges : quand la récession est là ou s'annonce, une partie de la trésorerie part en or et en obligations,
+        // revendue quand la reprise arrive.
+        const eco = s.economy;
+        const gloomy = eco.phase === 'recession' || (!!eco.hint && eco.next === 'recession');
+        if (p.ring === 'manege' && gloomy && p.cash > 25000) {
+          for (const sym of ['OR', 'OBLIG']) {
+            const qty = Math.floor(((p.cash - 15000) * 0.2) / s.economy.prices[sym]);
+            if (qty > 0 && !p.holdings.some((h) => h.symbol === sym)) tryRun({ type: 'trade', symbol: sym, qty });
+          }
+        }
+        if (eco.phase === 'reprise' || eco.phase === 'expansion') {
+          for (const h of p.holdings.slice()) if (h.symbol === 'OR' || h.symbol === 'OBLIG') tryRun({ type: 'trade', symbol: h.symbol, qty: -h.qty });
+        }
         // Trésorerie qui dort : une partie part en SCPI.
         if (p.ring === 'manege' && p.cash > 25000) {
           const qty = Math.floor(((p.cash - 15000) * 0.5) / s.economy.prices.SCPI);

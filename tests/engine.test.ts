@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyAction, seatOf, createGame, currentPlayer, waitingFor, autoPlay, playerById, quoteProperty, publicView, takeLiquid, liquidWealth, opaPrice, enterLarge, resolveLarge, lifestyleOf, dreamReady, LARGE_HITS, RELAUNCH_CAPITAL, settleLarge, shareOf, proCapacity, largeProgress } from '../src/engine/game';
 import { computeSheet, incomeTaxAnnual, payment, isFree } from '../src/engine/finance';
 import { dealById } from '../src/engine/data/cards';
-import { initEconomy, stepEconomy, rangeOf } from '../src/engine/economy';
+import { initEconomy, stepEconomy, rangeOf, shockStock, shockRate, shockMarket, explainRound, ensureFactors } from '../src/engine/economy';
 import { LARGE, LARGE_SMALL } from '../src/engine/data/board';
 import type { LargeBusiness } from '../src/engine/data/board';
 import type { GameState, Property } from '../src/engine/types';
@@ -688,5 +688,117 @@ describe('holding et SCI du Grand Large (12/2026)', () => {
     expect(h2.holdingCo).toBeUndefined();
     expect(o2.sciStakes ?? []).toHaveLength(0);
     expect(o2.largeIncome).toBe(oIncome - 140);
+  });
+});
+
+describe('bourse : facteurs communs (12/2026)', () => {
+  const corr = (a: number[], b: number[]) => {
+    const ma = a.reduce((x, y) => x + y) / a.length, mb = b.reduce((x, y) => x + y) / b.length;
+    let c = 0, va = 0, vb = 0;
+    for (let i = 0; i < a.length; i++) { c += (a[i] - ma) * (b[i] - mb); va += (a[i] - ma) ** 2; vb += (b[i] - mb) ** 2; }
+    return c / Math.sqrt(va * vb);
+  };
+
+  it('les valeurs refuges partent à l\'inverse des actions, les banques avec les taux, les obligations contre eux', () => {
+    const r: Record<string, number[]> = { MONDE: [], OR: [], OBLIG: [], BANQ: [], lt: [] };
+    for (let seed = 1; seed <= 60; seed++) {
+      const e = initEconomy({ rng: seed });
+      const h = { rng: seed * 17 };
+      for (let m = 0; m < 60; m++) {
+        const prev = { ...e.prices }, lt = e.lt!;
+        stepEconomy(e, h);
+        for (const k of ['MONDE', 'OR', 'OBLIG', 'BANQ']) r[k].push(Math.log(e.prices[k] / prev[k]));
+        r.lt.push(e.lt! - lt);
+      }
+    }
+    expect(corr(r.MONDE, r.OR)).toBeLessThan(-0.15);
+    expect(corr(r.MONDE, r.OBLIG)).toBeLessThan(-0.1);
+    expect(corr(r.OBLIG, r.lt)).toBeLessThan(-0.5);
+    expect(corr(r.BANQ, r.lt)).toBeGreaterThan(0.05);
+  });
+
+  it('l\'or monte en récession en moyenne, les actions baissent', () => {
+    let or = 0, monde = 0, n = 0;
+    for (let seed = 1; seed <= 80; seed++) {
+      const e = initEconomy({ rng: seed });
+      e.phase = 'recession'; e.next = 'reprise'; e.phaseLength = 99; e.mdrift = -0.025;
+      const h = { rng: seed * 7 };
+      const p0 = { ...e.prices };
+      for (let m = 0; m < 12; m++) stepEconomy(e, h);
+      or += Math.log(e.prices.OR / p0.OR); monde += Math.log(e.prices.MONDE / p0.MONDE); n++;
+    }
+    expect(or / n).toBeGreaterThan(0.02);
+    expect(monde / n).toBeLessThan(-0.1);
+  });
+
+  it('une hausse des taux fait monter la banque et baisser obligations, SCPI et immobilier', () => {
+    const e = initEconomy({ rng: 1 });
+    const p0 = { ...e.prices }, re = e.reIndex, mort = e.mortgageRate;
+    shockRate(e, 0.004);
+    expect(e.prices.BANQ).toBeGreaterThan(p0.BANQ);
+    expect(e.prices.OBLIG).toBeLessThan(p0.OBLIG);
+    expect(e.prices.SCPI).toBeLessThan(p0.SCPI);
+    expect(e.reIndex).toBeLessThan(re);
+    expect(e.mortgageRate).toBeCloseTo(mort + 0.004, 4);
+  });
+
+  it('une carte bourse se prolonge, touche les titres liés, et s\'amortit sur un titre déjà très bas', () => {
+    const e = initEconomy({ rng: 1 });
+    const sh = shockStock(e, 'BANQ', 0.55)!;
+    expect(sh.after).toBeGreaterThan(30 * 0.55);
+    expect(e.after!.BANQ).toBeLessThan(0);
+    expect(e.prices.MONDE).toBeLessThan(100);
+    expect(e.prices.OR).toBeGreaterThan(50);
+    const low = initEconomy({ rng: 1 });
+    low.prices.BANQ = 6; // moitié du bas de la fourchette
+    const d = shockStock(low, 'BANQ', 0.55)!;
+    expect(d.damped).toBe(true);
+    expect(d.after / d.before).toBeGreaterThan(0.85);
+  });
+
+  it('un krach fait monter l\'or et les obligations, sans toucher la SCPI', () => {
+    const e = initEconomy({ rng: 1 });
+    shockMarket(e, 0.8, 0.6);
+    expect(e.prices.MONDE).toBe(80);
+    expect(e.prices.CRYPTO).toBe(60);
+    expect(e.prices.OR).toBeGreaterThan(50);
+    expect(e.prices.OBLIG).toBeGreaterThan(100);
+    expect(e.prices.SCPI).toBe(200);
+  });
+
+  it('la BCE se réunit tous les deux tours et le bilan explique les mouvements', () => {
+    const e = initEconomy({ rng: 3 });
+    const h = { rng: 9 };
+    const msgs: string[] = [];
+    for (let m = 0; m < 12; m++) msgs.push(...stepEconomy(e, h));
+    expect(msgs.filter((x) => x.startsWith('🏦 BCE')).length).toBe(2);
+    const why = explainRound(e);
+    expect(why).toMatch(/^🔎 Pourquoi ça bouge/);
+    expect(e.acc).toEqual({});
+  });
+
+  it('une ancienne sauvegarde reçoit l\'or, les obligations et les facteurs', () => {
+    const e = initEconomy({ rng: 1 });
+    delete e.prices.OR; delete e.prices.OBLIG; delete e.dividends.OBLIG;
+    delete e.lt; delete e.ecb; delete e.next; delete e.oil; delete e.acc;
+    ensureFactors(e);
+    expect(e.prices.OR).toBe(50);
+    expect(e.prices.OBLIG).toBe(100);
+    expect(e.lt).toBeCloseTo(0.025, 4);
+    stepEconomy(e, { rng: 2 });
+    expect(Object.values(e.prices).every((v) => Number.isFinite(v))).toBe(true);
+  });
+
+  it('les cours bougent entre deux joueurs et ces points restent dans l\'historique', () => {
+    const s = setup(3);
+    const before = { ...s.economy.prices };
+    const m0 = s.month;
+    for (let i = 0; i < 200 && !s.economy.intra?.length; i++) autoPlay(s, waitingFor(s)[0], true);
+    expect(s.economy.intra!.length).toBeGreaterThan(0);
+    expect(Object.keys(before).some((k) => s.economy.prices[k] !== before[k])).toBe(true);
+    for (let i = 0; i < 400 && s.month === m0; i++) autoPlay(s, waitingFor(s)[0], true);
+    const last = s.history[s.history.length - 1];
+    expect(last.ps?.length).toBe(2);
+    expect(last.eco?.lt).toBeGreaterThan(0);
   });
 });
