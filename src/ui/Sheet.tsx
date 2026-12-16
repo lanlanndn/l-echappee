@@ -7,6 +7,7 @@ import { listed } from '../engine/data/instruments';
 import { rangeOf } from '../engine/economy';
 import { dreamCost, dreamReady, quoteHoldingSale, FEE, playerById, largeProgress, largeDebtPayment } from '../engine/game';
 import { pct } from './hooks';
+import { PortfolioDashboard } from './PortfolioDashboard';
 import { MarketOverview, StockChart, SERIES, priceSeries, firstPrices, Barometer } from './StockCharts';
 
 type Act = (a: Action) => Promise<void>;
@@ -141,6 +142,7 @@ export function Market({ s, p, act }: { s: GameState; p: Player | undefined; act
   return (
     <div class="col market">
       <p class="small muted">Les cours bougent entre chaque joueur et chaque mois, selon la conjoncture, les taux, le prix de l'énergie et l'humeur des marchés. L'or et les obligations d'État servent de refuge quand tout baisse. Vous pouvez acheter et vendre à tout moment, sauf un titre qu'un autre joueur vient de piocher sur une carte Opportunité : lui seul peut l'acheter jusqu'à son prochain tour. Frais : 0,5 %. Impôt sur les plus-values : 30 % (17,2 % dans le PEA).</p>
+      <PortfolioDashboard s={s} p={p} />
       <Barometer s={s} />
       <MarketOverview s={s} />
       <div class="stock-grid">

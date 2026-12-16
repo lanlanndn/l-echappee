@@ -1,7 +1,7 @@
 // Moteur de « L'Échappée » : fonction pure applyAction(état, joueur, action) → nouvel état.
 // Seul le navigateur de l'hôte l'exécute ; les invités reçoivent l'état résultant.
 
-import type { Action, ApportChoice, Debt, GameState, Player, Property, Settings } from './types';
+import type { Action, ApportChoice, Debt, GameState, MarketLedger, Player, Property, Settings } from './types';
 import { die, next, shuffle, pick } from './rng';
 import { initEconomy, stepEconomy, PHASES, basePrice, scare, marketSession, explainRound, shockStock, shockMarket, shockRate, shockFactor } from './economy';
 import { PROFESSIONS, professionById } from './data/professions';
@@ -500,6 +500,7 @@ function payday(s: GameState, p: Player) {
     p.cash += plan.personal * M;
     if (h) h.cash += (plan.holdingIn - plan.salaryGross - plan.divGross - plan.reserveTax) * M;
     if (p.sci) p.sci.cash += plan.sciKept * M;
+    if (p.holdings.length) marketLedger(s, p).dividends += round(holdingDividends(s, p) * M);
     const placed = largePortfolioIncome(s, p) * M;
     p.cash += placed;
     const life = (p.largeLifestyle ?? 0) * M;
@@ -537,6 +538,7 @@ function payday(s: GameState, p: Player) {
   for (let m = 0; m < MONTHS_PER_TURN; m++) {
     const sh = computeSheet(p, s);
     p.cash += sh.cashflow - sh.loanIncome;
+    if (p.holdings.length) marketLedger(s, p).dividends += round(holdingDividends(s, p));
     total += sh.cashflow - sh.loanIncome;
     monthlyTick(s, p);
   }
@@ -1179,7 +1181,7 @@ function applyEffects(s: GameState, p: Player, effects: Effect[]) {
     } else if ('etf' in ef) {
       const price = s.economy.prices.MONDE;
       const qty = Math.floor(ef.etf / price);
-      addHolding(p, 'MONDE', qty, price);
+      addHolding(s, p, 'MONDE', qty, price);
       p.cash += ef.etf - qty * price;
     } else if ('drawDeal' in ef) pickDeal(s, p, ef.drawDeal);
     else if ('donate' in ef) {
@@ -1782,8 +1784,25 @@ function structAction(s: GameState, p: Player, a: Extract<Action, { type: 'holdi
 
 // ---------------------------------------------------------------- actions libres
 
-function addHolding(p: Player, symbol: string, qty: number, price: number) {
+/** Registre de la bourse du joueur, créé au besoin (anciennes sauvegardes : il repart des lignes détenues, au prix moyen). */
+export function marketLedger(s: GameState, p: Player): MarketLedger {
+  if (!p.market) {
+    const basis = round(p.holdings.reduce((a, h) => a + h.qty * h.avgPrice, 0));
+    p.market = { bought: basis, sold: 0, realized: 0, dividends: 0, fees: 0, taxes: 0, since: basis > 0 ? s.month : null, ...(basis > 0 ? { partial: true } : {}) };
+  }
+  return p.market;
+}
+
+/** Dividendes et loyers de SCPI bruts d'un mois. */
+export function holdingDividends(s: GameState, p: Player): number {
+  return p.holdings.reduce((a, h) => a + (s.economy.dividends[h.symbol] ?? 0) * h.qty, 0);
+}
+
+function addHolding(s: GameState, p: Player, symbol: string, qty: number, price: number) {
   if (qty <= 0) return;
+  const L = marketLedger(s, p);
+  L.bought = round(L.bought + qty * price);
+  if (L.since === null) L.since = s.month;
   const h = p.holdings.find((x) => x.symbol === symbol);
   if (h) { h.avgPrice = (h.avgPrice * h.qty + price * qty) / (h.qty + qty); h.qty += qty; }
   else p.holdings.push({ symbol, qty, avgPrice: price });
@@ -1796,7 +1815,10 @@ function tradeBuy(s: GameState, p: Player, sym: string, qty: number) {
   const cost = round(qty * price * (sym === 'SCPI' ? 1 : 1 + FEE));
   if (cost > p.cash) fail(`Il faut ${fmt(cost)}.`);
   p.cash -= cost;
-  addHolding(p, sym, qty, price);
+  addHolding(s, p, sym, qty, price);
+  const L = marketLedger(s, p);
+  L.bought += cost - round(qty * price);
+  L.fees += cost - round(qty * price);
   log(s, `📊 ${p.name} achète ${qty} × ${instrument(sym).name} à ${price.toLocaleString('fr-FR')} € (${fmt(cost)}).`, p.id);
 }
 
@@ -1816,6 +1838,11 @@ function sellHolding(s: GameState, p: Player, sym: string, qty: number, silent =
   if (!h || h.qty < qty) fail('Vous ne possédez pas autant de titres.');
   const q = quoteHoldingSale(s, p, sym, qty);
   p.cash += q.net;
+  const L = marketLedger(s, p);
+  L.sold += q.gross;
+  L.realized += q.gain;
+  L.taxes += q.tax;
+  L.fees += round(qty * s.economy.prices[sym]) - q.gross;
   h!.qty -= qty;
   if (h!.qty === 0) p.holdings = p.holdings.filter((x) => x !== h);
   if (!silent) log(s, `📊 ${p.name} vend ${qty} × ${instrument(sym).name} : ${fmt(q.net)}${q.tax ? ` après ${fmt(q.tax)} d'impôt sur la plus-value` : ''}.`, p.id, q.gain >= 0 ? 'good' : 'bad');

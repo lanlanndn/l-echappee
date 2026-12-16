@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, seatOf, createGame, currentPlayer, waitingFor, autoPlay, playerById, quoteProperty, publicView, takeLiquid, liquidWealth, opaPrice, enterLarge, resolveLarge, lifestyleOf, dreamReady, LARGE_HITS, RELAUNCH_CAPITAL, settleLarge, shareOf, proCapacity, largeProgress } from '../src/engine/game';
+import { applyAction, seatOf, createGame, currentPlayer, waitingFor, autoPlay, playerById, quoteProperty, publicView, takeLiquid, liquidWealth, opaPrice, enterLarge, resolveLarge, lifestyleOf, dreamReady, LARGE_HITS, RELAUNCH_CAPITAL, settleLarge, shareOf, proCapacity, largeProgress, marketLedger, quoteHoldingSale } from '../src/engine/game';
 import { computeSheet, incomeTaxAnnual, payment, isFree } from '../src/engine/finance';
 import { dealById } from '../src/engine/data/cards';
 import { initEconomy, stepEconomy, rangeOf, shockStock, shockRate, shockMarket, explainRound, ensureFactors } from '../src/engine/economy';
@@ -172,6 +172,47 @@ describe('audit des règles (12/2026)', () => {
     expect(applyAction(s, 'h', { type: 'trade', symbol: 'BIOV', qty: 1 }).error).toContain('Seul');
     expect(applyAction(s, 'h', { type: 'trade', symbol: 'BIOV', qty: -1 }).error).toBeUndefined();
     expect(applyAction(s, 'bot-1', { type: 'trade', symbol: 'BIOV', qty: 1 }).error).toBeUndefined();
+  });
+
+  it('le registre de la bourse suit les achats, les ventes et les frais', () => {
+    let s = setup(2);
+    playerById(s, 'h')!.cash = 100000;
+    s.economy.prices.MONDE = 100;
+    s = applyAction(s, 'h', { type: 'trade', symbol: 'MONDE', qty: 100 }).state;
+    let L = playerById(s, 'h')!.market!;
+    expect(L.bought).toBe(10050);
+    expect(L.fees).toBe(50);
+    expect(L.since).toBe(s.month);
+    expect(L.partial).toBeUndefined();
+    s.economy.prices.MONDE = 120;
+    const q = quoteHoldingSale(s, playerById(s, 'h')!, 'MONDE', 40);
+    s = applyAction(s, 'h', { type: 'trade', symbol: 'MONDE', qty: -40 }).state;
+    L = playerById(s, 'h')!.market!;
+    expect(L.sold).toBe(q.gross);
+    expect(L.realized).toBe(q.gain);
+    expect(L.taxes).toBe(q.tax);
+    expect(L.fees).toBe(50 + 4800 - q.gross);
+    // Plus-value totale = valeur + ventes + dividendes − argent placé.
+    expect(60 * 120 + L.sold + L.dividends - L.bought).toBe(7200 + q.gross - 10050);
+  });
+
+  it('une ancienne sauvegarde ouvre le registre à partir des lignes détenues', () => {
+    const s = setup(2);
+    const h = playerById(s, 'h')!;
+    h.holdings.push({ symbol: 'LUXE', qty: 3, avgPrice: 500 });
+    const L = marketLedger(s, h);
+    expect(L).toMatchObject({ bought: 1500, sold: 0, realized: 0, partial: true, since: s.month });
+  });
+
+  it('le registre compte les dividendes versés à la paie', () => {
+    let s = setup(2);
+    const h = playerById(s, 'h')!;
+    h.holdings.push({ symbol: 'ENERG', qty: 100, avgPrice: 40 });
+    s.economy.dividends.ENERG = 0.2;
+    const m0 = s.month;
+    for (let i = 0; i < 400 && s.month === m0; i++) autoPlay(s, waitingFor(s)[0], false);
+    expect(s.month).toBeGreaterThan(m0);
+    expect(playerById(s, 'h')!.market!.dividends).toBeGreaterThanOrEqual(3 * 100 * 0.15);
   });
 
   it('les offres d\'enchères ne sont pas envoyées aux invités', () => {
