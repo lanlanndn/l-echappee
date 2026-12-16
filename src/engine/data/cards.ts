@@ -138,6 +138,7 @@ export type MarketEffect =
   | { type: 'all_stocks'; mult: number; crypto: number }
   | { type: 'dividend'; symbol: string; mult: number }
   | { type: 'rate'; delta: number }
+  | { type: 'factor'; moves: Record<string, number>; rate?: number; oil?: number; fear?: number }
   | { type: 'dpe_law'; cost: number }
   | { type: 'impayes' }
   | { type: 'irl'; pct: number }
@@ -162,10 +163,10 @@ export const MARKET: MarketCard[] = [
   { id: 'm-energ-div', title: 'Énergéa relève son dividende de 30 %', text: 'Les actionnaires touchent plus chaque mois.', effect: { type: 'dividend', symbol: 'ENERG', mult: 1.3 } },
   { id: 'm-luxe-opa', title: 'Rumeur d\'OPA sur Maison Orsel', text: 'Le cours bondit de 30 %.', effect: { type: 'stock', symbol: 'LUXE', mult: 1.3 } },
   { id: 'm-banq-scandale', title: 'Scandale au Crédit Rhodanien', text: 'Le cours chute de 40 % et le dividende est réduit de moitié.', effect: { type: 'stock', symbol: 'BANQ', mult: 0.6 } },
-  { id: 'm-krach', title: 'Krach éclair', text: 'Toutes les actions perdent 20 %, les cryptos 40 %.', effect: { type: 'all_stocks', mult: 0.8, crypto: 0.6 }, lesson: 'Les krachs passent ; vendre dans la panique fige la perte.' },
-  { id: 'm-euphorie', title: 'Euphorie boursière', text: 'Toutes les actions gagnent 15 %, les cryptos 50 %.', effect: { type: 'all_stocks', mult: 1.15, crypto: 1.5 } },
-  { id: 'm-bce-baisse', title: 'La BCE baisse ses taux', text: 'Le crédit immobilier baisse de 0,4 point.', effect: { type: 'rate', delta: -0.004 }, lesson: 'Des taux bas augmentent votre capacité d\'emprunt : c\'est le moment de renégocier.' },
-  { id: 'm-bce-hausse', title: 'La BCE remonte ses taux', text: 'Le crédit immobilier augmente de 0,4 point.', effect: { type: 'rate', delta: 0.004 } },
+  { id: 'm-krach', title: 'Krach éclair', text: 'Toutes les actions perdent 20 %, les cryptos 40 %. L\'or et les obligations d\'État servent de refuge.', effect: { type: 'all_stocks', mult: 0.8, crypto: 0.6 }, lesson: 'Les krachs passent ; vendre dans la panique fige la perte.' },
+  { id: 'm-euphorie', title: 'Euphorie boursière', text: 'Toutes les actions gagnent 15 %, les cryptos 50 %. Les valeurs refuges sont délaissées.', effect: { type: 'all_stocks', mult: 1.15, crypto: 1.5 } },
+  { id: 'm-bce-baisse', title: 'La BCE baisse ses taux', text: 'Le crédit immobilier baisse de 0,4 point. En bourse, les obligations, la SCPI et les valeurs de croissance montent, les banques reculent.', effect: { type: 'rate', delta: -0.004 }, lesson: 'Des taux bas augmentent votre capacité d\'emprunt : c\'est le moment de renégocier.' },
+  { id: 'm-bce-hausse', title: 'La BCE remonte ses taux', text: 'Le crédit immobilier augmente de 0,4 point. En bourse, les banques montent ; obligations, SCPI et valeurs de croissance reculent.', effect: { type: 'rate', delta: 0.004 }, lesson: 'Quand les taux montent, le prix des obligations déjà émises baisse : leur coupon devient moins intéressant que celui des nouvelles.' },
   { id: 'm-dpe', title: 'Loi Climat : interdiction des passoires', text: 'Les logements classés G doivent être rénovés (7 000 € par bien, payés automatiquement si possible), sinon ils ne peuvent plus être loués.', effect: { type: 'dpe_law', cost: 7000 } },
   { id: 'm-impayes', title: 'Vague d\'impayés', text: 'Chaque propriétaire sans garantie loyers impayés perd un mois de loyer sur son bien le plus important.', effect: { type: 'impayes' }, lesson: 'La GLI coûte environ 3 % des loyers, mais protège des impayés.' },
   { id: 'm-irl', title: 'Indexation des loyers (IRL)', text: 'Tous les loyers augmentent de 3,5 % (le vôtre aussi si vous êtes locataire).', effect: { type: 'irl', pct: 0.035 } },
@@ -173,6 +174,14 @@ export const MARKET: MarketCard[] = [
   { id: 'm-degat', title: 'Dégât des eaux dans les parties communes', text: 'Chaque propriétaire d\'immeuble paie 2 500 € de franchise par immeuble.', effect: { type: 'degat_eaux', cost: 2500, kinds: ['immeuble', 'maison2'] } },
   { id: 'm-vacance', title: 'Rentrée universitaire décalée', text: 'Les studios et chambres restent vides un mois (la GLI ne couvre pas la vacance).', effect: { type: 'vacance', kinds: ['studio', 'chambre'] } },
   { id: 'm-crypto-reg', title: 'Régulation sévère des cryptos', text: 'Le panier crypto perd 50 %.', effect: { type: 'stock', symbol: 'CRYPTO', mult: 0.5 } },
+  { id: 'm-petrole-choc', title: 'Choc pétrolier', text: 'Tensions au Moyen-Orient, le baril s\'envole : Énergéa +15 %, Maison Orsel −5 %, l\'or monte.', effect: { type: 'factor', moves: { ENERG: 1.15, LUXE: 0.95, MONDE: 0.98, OR: 1.04 }, oil: 0.25 }, lesson: 'Une hausse de l\'énergie enrichit les producteurs mais pèse sur tous ceux qui en consomment.' },
+  { id: 'm-petrole-chute', title: 'Le pétrole s\'effondre', text: 'L\'OPEP ouvre les vannes : Énergéa −15 %, Maison Orsel +4 %.', effect: { type: 'factor', moves: { ENERG: 0.85, LUXE: 1.04, MONDE: 1.01 }, oil: -0.25 } },
+  { id: 'm-crise-banc', title: 'Crise bancaire en Europe', text: 'Une grande banque vacille : Crédit Rhodanien −25 %, ETF Monde −6 %, l\'or +7 %, les obligations d\'État montent.', effect: { type: 'factor', moves: { BANQ: 0.75, MONDE: 0.94, LUXE: 0.96, SCPI: 0.97, OR: 1.07, OBLIG: 1.02 }, fear: 0.5 }, lesson: 'L\'or et les obligations d\'État jouent les amortisseurs quand le système financier tremble.' },
+  { id: 'm-fuite-qualite', title: 'Fuite vers la qualité', text: 'Les investisseurs se réfugient dans l\'or (+8 %) et les emprunts d\'État ; cryptos et valeurs spéculatives reculent.', effect: { type: 'factor', moves: { OR: 1.08, OBLIG: 1.03, CRYPTO: 0.85, BIOV: 0.9, NOVA: 0.9, MONDE: 0.97 }, fear: 0.3 } },
+  { id: 'm-chine', title: 'La Chine relance sa consommation', text: 'Plan de relance géant : Maison Orsel +15 %, ETF Monde +3 %, Énergéa +4 %.', effect: { type: 'factor', moves: { LUXE: 1.15, MONDE: 1.03, ENERG: 1.04 } } },
+  { id: 'm-ia-fievre', title: 'Fièvre de l\'intelligence artificielle', text: 'Tout ce qui touche à l\'innovation s\'envole : Novalis +35 % (si elle est cotée), Biovance +8 %, cryptos +12 %.', effect: { type: 'factor', moves: { NOVA: 1.35, BIOV: 1.08, CRYPTO: 1.12, MONDE: 1.03 } } },
+  { id: 'm-inflation', title: 'Inflation plus forte que prévu', text: 'Les marchés parient sur des taux plus hauts : taux longs +0,3 point, crédit immobilier aussi. Obligations et valeurs de croissance reculent, banques et or montent.', effect: { type: 'factor', moves: { OR: 1.04 }, rate: 0.003 } },
+  { id: 'm-desinflation', title: 'L\'inflation reflue enfin', text: 'Les taux longs baissent de 0,3 point, le crédit immobilier aussi. Obligations, SCPI et valeurs de croissance montent.', effect: { type: 'factor', moves: { OR: 0.98 }, rate: -0.003 } },
 ];
 
 export const marketById = (id: string) => MARKET.find((m) => m.id === id)!;

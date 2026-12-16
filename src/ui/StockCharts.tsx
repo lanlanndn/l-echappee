@@ -6,7 +6,7 @@ import { INSTRUMENTS } from '../engine/data/instruments';
 import { PHASES } from '../engine/economy';
 import { turnLabel } from '../engine/game';
 
-/** Couleur fixe de chaque titre (variables --s1 à --s7, validées en clair et en sombre). */
+/** Couleur fixe de chaque titre (variables --s1 à --s10, validées en clair et en sombre). */
 export const SERIES = Object.fromEntries(INSTRUMENTS.map((i, k) => [i.symbol, `var(--s${k + 1})`]));
 
 export interface PricePoint { m: number; label: string; prices: Record<string, number>; ph?: EcoPhase }
@@ -16,9 +16,12 @@ export function priceSeries(s: GameState): PricePoint[] {
   const pts: PricePoint[] = [];
   for (const h of s.history) {
     if (!h.prices) continue;
+    h.ps?.forEach((prices) => pts.push({ m: h.m, label: `${turnLabel(h.m)}, entre deux joueurs`, prices, ph: h.ph }));
     h.pm?.forEach((prices, k) => pts.push({ m: h.m, label: `${turnLabel(h.m)}, mois ${k + 1}`, prices, ph: h.ph }));
     pts.push({ m: h.m, label: h.m === s.history[0]?.m ? `Début (${turnLabel(h.m)})` : turnLabel(h.m), prices: h.prices, ph: h.ph });
   }
+  // Séances du tour en cours, entre deux joueurs.
+  for (const prices of s.economy.intra ?? []) pts.push({ m: s.month, label: `${turnLabel(s.month)} en cours, entre deux joueurs`, prices, ph: s.economy.phase });
   const now = s.economy.prices;
   const last = pts[pts.length - 1];
   if (!last || INSTRUMENTS.some((i) => last.prices[i.symbol] !== now[i.symbol])) {
@@ -182,11 +185,13 @@ export function StockChart({ s, symbol, avgPrice }: { s: GameState; symbol: stri
   const W = Math.max(200, w), H = 110, L = 4, R = 4, T = 14, B = 14;
   const vals = pts.map((p) => p.prices[symbol]);
   if (avgPrice) vals.push(avgPrice);
+  // Échelle logarithmique : un mouvement de 20 % a la même hauteur à 7 € qu'à 400 €, même après un krach.
   let min = Math.min(...vals), max = Math.max(...vals);
-  const pad = (max - min) * 0.12 || max * 0.05 || 1;
-  min -= pad; max += pad;
+  if (max / min < 1.06) { const m = Math.sqrt(1.06 / (max / min)); min /= m; max *= m; }
+  const pad = Math.pow(max / min, 0.12);
+  min /= pad; max *= pad;
   const x = (k: number) => L + (pts.length < 2 ? (W - L - R) / 2 : (k / (pts.length - 1)) * (W - L - R));
-  const y = (v: number) => T + (1 - (v - min) / (max - min)) * (H - T - B);
+  const y = (v: number) => T + (1 - Math.log(v / min) / Math.log(max / min)) * (H - T - B);
   const line = pts.map((p, k) => `${x(k)},${y(p.prices[symbol])}`).join(' ');
   const { i: hov, on } = useHover(pts.length, x(0), x(pts.length - 1), W);
   const hi = vals.indexOf(Math.max(...pts.map((p) => p.prices[symbol])));
@@ -227,6 +232,68 @@ export function StockChart({ s, symbol, avgPrice }: { s: GameState; symbol: stri
           <div class="num">{euro(pts[hov].prices[symbol])} <span class={pts[hov].prices[symbol] >= vals[0] ? 'good' : 'bad'}>{signed(pts[hov].prices[symbol] / vals[0] - 1)} depuis le début</span></div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- baromètre
+
+const pctx = (v: number, d = 2) => `${(v * 100).toLocaleString('fr-FR', { maximumFractionDigits: d })} %`;
+const fearLabel = (f: number) => (f < 0.95 ? 'calme' : f < 1.3 ? 'nervosité' : f < 1.8 ? 'inquiétude' : 'panique');
+
+/** Petite courbe d'un indicateur (une ou deux séries), échelle linéaire. */
+function Mini({ title, value, series, colors, names, fmtv }: {
+  title: string; value: string; series: number[][]; colors: string[]; names?: string[]; fmtv: (v: number) => string;
+}) {
+  const W = 220, H = 64, L = 2, R = 2, T = 8, B = 8;
+  const all = series.flat();
+  let min = Math.min(...all), max = Math.max(...all);
+  if (max - min < 1e-9) { min -= 1; max += 1; }
+  const pad = (max - min) * 0.1; min -= pad; max += pad;
+  const n = series[0]?.length ?? 0;
+  const x = (k: number) => L + (n < 2 ? (W - L - R) / 2 : (k / (n - 1)) * (W - L - R));
+  const y = (v: number) => T + (1 - (v - min) / (max - min)) * (H - T - B);
+  return (
+    <div class="baro-mini">
+      <div class="row"><span class="tiny spacer">{title}</span><b class="num small">{value}</b></div>
+      {n > 1 && (
+        <svg viewBox={`0 0 ${W} ${H}`} class="chart spark" role="img" aria-label={`${title} : de ${fmtv(series[0][0])} à ${fmtv(series[0][n - 1])}`}>
+          {series.map((sr, i) => <polyline class="series" style={{ stroke: colors[i] }} points={sr.map((v, k) => `${x(k)},${y(v)}`).join(' ')} />)}
+        </svg>
+      )}
+      {names && n > 1 && (
+        <div class="tiny">{names.map((nm, i) => <span class="baro-key"><span class="key-swatch" style={{ background: colors[i] }} /> {nm}</span>)}</div>
+      )}
+    </div>
+  );
+}
+
+/** Taux, inflation, énergie et peur : ce qui fait bouger les cours, et le bilan du dernier tour. */
+export function Barometer({ s }: { s: GameState }) {
+  const e = s.economy;
+  const hist = s.history.filter((h) => h.eco).map((h) => h.eco!);
+  const now = { ecb: e.ecb ?? 0, lt: e.lt ?? 0, infl: e.inflation, fear: e.fear ?? 1, oil: Math.round(Math.exp(e.oil ?? 0) * 1000) / 10 };
+  const series = [...hist, now];
+  const prev = hist[hist.length - 1];
+  const dlt = prev ? now.lt - prev.lt : 0;
+  const ph = PHASES[e.phase];
+  return (
+    <div class="card chart-card baro">
+      <div class="row">
+        <h3 class="spacer">Baromètre de l'économie</h3>
+        <span class="tiny">{ph.icon} {ph.label}{e.ecbIn ? ` · prochaine réunion de la BCE dans ${e.ecbIn} mois` : ''}</span>
+      </div>
+      <div class="baro-charts">
+        <Mini title="Taux BCE et taux à 10 ans" value={`${pctx(now.ecb)} · ${pctx(now.lt)}`} series={[series.map((v) => v.ecb), series.map((v) => v.lt)]}
+          colors={['var(--s7)', 'var(--s1)']} names={['BCE', '10 ans']} fmtv={(v) => pctx(v)} />
+        <Mini title="Inflation sur un an" value={pctx(now.infl, 1)} series={[series.map((v) => v.infl)]} colors={['var(--s2)']} fmtv={(v) => pctx(v, 1)} />
+        <Mini title="Prix de l'énergie (base 100)" value={now.oil.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} series={[series.map((v) => v.oil)]} colors={['var(--s9)']} fmtv={(v) => v.toFixed(0)} />
+        <Mini title="Peur des marchés" value={fearLabel(now.fear)} series={[series.map((v) => v.fear)]} colors={['var(--s5)']} fmtv={fearLabel} />
+      </div>
+      <p class="tiny">
+        Taux longs {dlt >= 0 ? '+' : '−'}{Math.abs(dlt * 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} pt depuis la fin du dernier tour. Quand ils montent : banques en hausse ; obligations, SCPI, or et valeurs de croissance en baisse. La peur amplifie tous les mouvements.
+      </p>
+      {e.why && <p class="small baro-why"><b>🔎 Pourquoi ça bouge (dernier tour) :</b> {e.why}.</p>}
     </div>
   );
 }

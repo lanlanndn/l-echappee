@@ -142,6 +142,20 @@ export interface Economy {
   ipoPrices?: Record<string, number>; // prix d'introduction en bourse de chaque titre introduit en cours de partie
   young?: Record<string, { age: number; dir: 1 | -1 }>; // titres récemment introduits : mois de cotation et sens du premier mois
   ipo?: string; // titre tout juste introduit en bourse : son premier mois de cotation tranche (envol ou chute)
+  // Facteurs communs (absents des anciennes sauvegardes : `ensureFactors` les crée).
+  next?: EcoPhase; // phase suivante, tirée dès le début de la phase (atterrissage en douceur, rechute)
+  mdrift?: number; // tendance mensuelle du marché, qui glisse vers celle de la phase (et de la suivante, anticipée)
+  ecb?: number; // taux directeur de la BCE
+  ecbIn?: number; // mois avant la prochaine réunion de la BCE
+  lt?: number; // taux longs (emprunts d'État à 10 ans)
+  oil?: number; // prix de l'énergie, en log (0 = départ)
+  risk?: number; // appétit pour le risque (persistant)
+  conso?: number; // consommation mondiale (persistante)
+  after?: Record<string, number>; // suite attendue des nouvelles des cartes (en log), répartie sur les mois suivants
+  acc?: Record<string, Record<string, number>>; // contributions de chaque facteur aux cours depuis le dernier bilan
+  accEco?: { lt: number; oil: number; notes: string[] }; // variation des taux longs et de l'énergie, décisions de la BCE depuis le dernier bilan
+  why?: string; // dernier bilan « pourquoi ça bouge »
+  intra?: Record<string, number>[]; // cours relevés entre deux joueurs, depuis le dernier bilan
 }
 
 export interface LogEntry {
@@ -177,6 +191,8 @@ export interface Snapshot {
   data: Record<string, { netWorth: number; passive: number; expenses: number; cash: number }>;
   prices?: Record<string, number>; // cours des titres à ce tour (absent dans les anciennes sauvegardes)
   pm?: Record<string, number>[]; // cours des mois intermédiaires du tour (un tour = 3 mois)
+  ps?: Record<string, number>[]; // cours relevés entre deux joueurs pendant le tour, avant les trois mois
+  eco?: { ecb: number; lt: number; infl: number; fear: number; oil: number }; // baromètre à la fin du tour
   re?: number; // indice immobilier
   ph?: EcoPhase; // phase économique
 }
