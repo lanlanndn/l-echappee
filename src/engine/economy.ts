@@ -267,8 +267,9 @@ function stepPrices(e: Economy, h: RngHolder, o: ReturnType<typeof outlook>, out
     // Pas pendant les premiers mois d'un jeune titre : il cherche encore son prix.
     const dev = p > hi ? Math.log(p / hi) : p < lo ? Math.log(p / lo) : 0;
     if (!young || young.age > 8) {
-      own -= 0.2 * dev;
-      if (dev > 0 && next(h) < Math.min(0.4, dev * 0.7)) {
+      // Les valeurs refuges (or, obligations) n'éclatent pas : elles reviennent plus vite vers leur fourchette.
+      own -= (inst.haven ? 0.35 : 0.2) * dev;
+      if (!inst.haven && dev > 0 && next(h) < Math.min(0.4, dev * 0.7)) {
         own -= 0.25 + next(h) * 0.3;
         out.push(`💥 ${inst.name} : la bulle éclate, le cours dégringole.`);
       }

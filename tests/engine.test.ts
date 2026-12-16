@@ -699,6 +699,33 @@ describe('bourse : facteurs communs (12/2026)', () => {
     return c / Math.sqrt(va * vb);
   };
 
+  it('volatilités dans les proportions réelles : crypto > biotech > banque > énergie et luxe > ETF Monde ≈ or > obligations > SCPI', () => {
+    const syms = ['MONDE', 'ENERG', 'LUXE', 'BANQ', 'BIOV', 'CRYPTO', 'SCPI', 'OR', 'OBLIG'];
+    const r: Record<string, number[]> = Object.fromEntries(syms.map((k) => [k, []]));
+    let bursts = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const e = initEconomy({ rng: seed });
+      const h = { rng: seed * 31 };
+      for (let m = 0; m < 120; m++) {
+        const prev = { ...e.prices };
+        const out = stepEconomy(e, h);
+        bursts += out.filter((l) => l.includes('bulle') && /ETF Or|Obligations/.test(l)).length;
+        for (const k of syms) r[k].push(Math.log(e.prices[k] / prev[k]));
+      }
+    }
+    const sd = (x: number[]) => { const m = x.reduce((a, b) => a + b) / x.length; return Math.sqrt(x.reduce((a, b) => a + (b - m) ** 2, 0) / x.length); };
+    const v = Object.fromEntries(syms.map((k) => [k, sd(r[k]) / sd(r.MONDE)]));
+    expect(v.CRYPTO).toBeGreaterThan(v.BIOV * 1.15);
+    expect(v.BIOV).toBeGreaterThan(v.BANQ * 1.3);
+    expect(v.BANQ).toBeGreaterThan(Math.max(v.ENERG, v.LUXE));
+    expect(Math.min(v.ENERG, v.LUXE)).toBeGreaterThan(1.3);
+    expect(v.OR).toBeGreaterThan(0.6);
+    expect(v.OR).toBeLessThan(1.3);
+    expect(v.OBLIG).toBeLessThan(0.6);
+    expect(v.OBLIG).toBeGreaterThan(v.SCPI);
+    expect(bursts).toBe(0); // les valeurs refuges ne font pas de bulle qui éclate
+  });
+
   it('les valeurs refuges partent à l\'inverse des actions, les banques avec les taux, les obligations contre eux', () => {
     const r: Record<string, number[]> = { MONDE: [], OR: [], OBLIG: [], BANQ: [], lt: [] };
     for (let seed = 1; seed <= 60; seed++) {
