@@ -29,6 +29,7 @@ On joue entre amis dans le navigateur, sans compte et sans serveur. Le navigateu
 - **Découvert renouvelable à 19 %** si un paiement n'est pas couvert, puis surendettement.
 - **Autres systèmes** : chômage indemnisé (ARE), formation, livret A, prévoyance, garantie loyers impayés, DPE.
 - **Travaux de rénovation** : depuis l'onglet de la carte, chaque logement peut être rénové une fois. Le devis se paie d'avance et le logement reste vide pendant le chantier. Le DPE gagne ensuite une à quatre classes au hasard, ce qui fait monter la valeur (+8 % par classe) et le loyer (+6 % par classe). Une fois sur trois, le devis dérape ; plus rarement, l'artisan fait faillite et ne rembourse que la moitié.
+- **Start-up d'un ami** : si le pari réussit, la start-up grandit chaque année. Tant que vous la détenez, la petite affaire « Vente de la start-up » peut sortir : un groupe la rachète 5 fois sa valeur.
 - **Tout se passe à Angers** : appartements, immeubles, boulangerie, laverie, food-trucks… chaque bien a une adresse dans le centre-ville. Une maquette 3D, tirée des données de l'IGN, montre les bâtiments libres en blanc et les biens achetés à la couleur de leur propriétaire. Les réseaux et les affaires nationales n'ont pas d'adresse.
 - **Entre joueurs** : enchères sous pli fermé sur les affaires refusées, cartes bourse réservées à celui qui les pioche, prêts entre joueurs, chat.
 - **Pédagogie** : un bilan de fin de partie avec graphiques, et le simulateur « Ma vraie vie ».

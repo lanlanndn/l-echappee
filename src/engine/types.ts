@@ -65,6 +65,7 @@ export interface Business {
   invested: number;
   cashflow: number;
   ring: Ring;
+  startup?: { value: number; years: number }; // start-up d'un ami : valorisation qui grandit chaque année, revendable par la carte « Vente de la start-up »
 }
 
 /** Holding du Grand Large : elle détient les entreprises et verse au joueur un salaire et des dividendes. */

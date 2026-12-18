@@ -8,7 +8,7 @@ import { Glyph, CELL_GLYPH, EVENT_GLYPH, LARGE_COLORS, type GlyphName } from './
 import type { LargeBusiness } from '../engine/data/board';
 import { rangeOf } from '../engine/economy';
 import { fmt, computeSheet } from '../engine/finance';
-import { playerById, quoteProperty, marketEligible, dreamCost, formationCost, waitingFor, FEE, shareOf, LARGE_SHARES } from '../engine/game';
+import { playerById, quoteProperty, marketEligible, dreamCost, formationCost, waitingFor, FEE, shareOf, LARGE_SHARES, startupQuote } from '../engine/game';
 import { pct, rate } from './hooks';
 
 type Act = (a: Action) => Promise<void>;
@@ -258,7 +258,26 @@ export function DealSummary({ card, s }: { card: DealCard; s: GameState }) {
           <div><span>Revenu mensuel / titre</span><b>{(s.economy.dividends[card.stock.symbol] ?? 0).toFixed(2).replace('.', ',')} €</b></div>
         </div>
       )}
+      {card.type === 'startup_sale' && <StartupFacts s={s} />}
       {card.lesson && <div class="lesson">{card.lesson}</div>}
+    </div>
+  );
+}
+
+/** Offre de rachat de la start-up du joueur qui a pioché la carte. */
+function StartupFacts({ s }: { s: GameState }) {
+  const pd = s.pending;
+  const p = pd.kind === 'deal' ? playerById(s, pd.buyer) : undefined;
+  const q = p && startupQuote(p);
+  if (!q) return null;
+  return (
+    <div class="facts">
+      <div><span>Mise de départ</span><b>{fmt(q.invested)}</b></div>
+      <div><span>Valeur actuelle</span><b>{fmt(q.value)}</b></div>
+      <div><span>Offre de rachat (×5)</span><b class="good">{fmt(q.offer)}</b></div>
+      <div><span>Flat tax sur la plus-value</span><b class="bad">−{fmt(q.tax)}</b></div>
+      <div><span>Vous encaissez</span><b class="good">{fmt(q.net)}</b></div>
+      <div><span>Dividendes perdus</span><b class="bad">−{fmt(q.cashflow)}/mois</b></div>
     </div>
   );
 }
@@ -292,6 +311,9 @@ function DealView({ s, card, buyer, me, act, fromAuction }: { s: GameState; card
       )}
       {card.type === 'business' && mine && (
         <div><button class="primary" disabled={buyer.cash < card.business!.cost} onClick={() => act({ type: 'buy' })}>Investir {fmt(card.business!.cost)}</button></div>
+      )}
+      {card.type === 'startup_sale' && mine && (
+        <div><button class="primary" onClick={() => act({ type: 'buy' })}>Vendre la start-up ({fmt(startupQuote(buyer)?.net ?? 0)} nets)</button></div>
       )}
       {(card.type === 'stock' || card.type === 'scpi') && mine && (() => {
         const price = s.economy.prices[card.stock!.symbol];
