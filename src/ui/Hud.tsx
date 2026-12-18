@@ -3,11 +3,11 @@ import { AngersThumb } from './AngersMap';
 import { computeSheet, fmt } from '../engine/finance';
 import { DREAMS } from '../engine/data/board';
 import { professionById } from '../engine/data/professions';
-import { playerById, turnLabel, largeProgress } from '../engine/game';
+import { playerById, turnLabel, largeProgress, casinoOpen } from '../engine/game';
 import { pct } from './hooks';
 import { Glyph } from './icons';
 
-export type View = 'plateau' | 'fiche' | 'bourse' | 'holding' | 'joueurs' | 'journal' | 'chat' | 'carte';
+export type View = 'plateau' | 'fiche' | 'bourse' | 'casino' | 'holding' | 'joueurs' | 'journal' | 'chat' | 'carte';
 
 const initial = (name: string) => name.slice(0, 1).toUpperCase() + (name.match(/\d+$/)?.[0] ?? '');
 
@@ -78,6 +78,7 @@ export function Summary({ s, p, onOpen }: { s: GameState; p: Player; onOpen: (v:
       <div class="row nowrap">
         <button class="dark grow" onClick={() => onOpen('fiche')}>Fiche détaillée</button>
         <button class="grow" onClick={() => onOpen('bourse')}>Bourse</button>
+        {casinoOpen(s) && <button class="grow" onClick={() => onOpen('casino')}>🎰 Casino</button>}
         {large && <button class="grow" onClick={() => onOpen('holding')}>Holding</button>}
       </div>
     </div>
@@ -161,6 +162,7 @@ const ICONS: Record<string, string> = {
   plateau: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8',
   fiche: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3',
   bourse: 'M3 17l6-6 4 4 8-8M15 7h6v6',
+  casino: 'M4 4h16v16H4zM8.5 7.5h.01M15.5 7.5h.01M12 12h.01M8.5 16.5h.01M15.5 16.5h.01',
   holding: 'M12 3v5M5 13V9h14v4M3 13h4v5H3zM10 13h4v5h-4zM17 13h4v5h-4z',
   joueurs: 'M9 11a3 3 0 1 0 0-6a3 3 0 1 0 0 6M3 20c0-3 3-5 6-5s6 2 6 5M17 11a2.5 2.5 0 1 0 0-5M18 15c2 .5 3 2 3 5',
   chat: 'M4 5h16v11H9l-5 4z',
@@ -171,8 +173,8 @@ export const Icon = ({ name, size = 22 }: { name: string; size?: number }) => (
 );
 
 /** Barre d'onglets en bas de l'écran, sur smartphone. */
-export function BottomNav({ view, setView, badges, holding }: { view: View; setView: (v: View) => void; badges: Partial<Record<View, number>>; holding?: boolean }) {
-  const tabs: [View, string][] = [['plateau', 'Plateau'], ['fiche', 'Ma fiche'], ['bourse', 'Bourse'], ...(holding ? [['holding', 'Holding'] as [View, string]] : []), ['joueurs', 'Joueurs'], ['chat', 'Chat']];
+export function BottomNav({ view, setView, badges, holding, casino }: { view: View; setView: (v: View) => void; badges: Partial<Record<View, number>>; holding?: boolean; casino?: boolean }) {
+  const tabs: [View, string][] = [['plateau', 'Plateau'], ['fiche', 'Ma fiche'], ['bourse', 'Bourse'], ...(casino ? [['casino', 'Casino'] as [View, string]] : []), ...(holding ? [['holding', 'Holding'] as [View, string]] : []), ['joueurs', 'Joueurs'], ['chat', 'Chat']];
   return (
     <nav class="bottomnav only-mobile" aria-label="Navigation">
       {tabs.map(([k, l]) => (

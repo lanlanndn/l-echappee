@@ -2,12 +2,13 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Action, GameState } from '../engine/types';
 import { savedRelay, relayToParam, inviteKeyFromUrl, type Session } from '../net/session';
 import { RelaySettings } from './Relay';
-import { playerById, seatOf, turnLabel, waitingFor, COLORS, lastMonth } from '../engine/game';
+import { playerById, seatOf, turnLabel, waitingFor, COLORS, lastMonth, casinoOpen } from '../engine/game';
 import { PHASES } from '../engine/economy';
 import { Board } from './Board';
 import { ActionPanel } from './ActionPanel';
 import { Sheet, Market } from './Sheet';
 import { HoldingPanel } from './HoldingPanel';
+import { CasinoPanel } from './CasinoPanel';
 import { Players, Journal, Chat, EndScreen, Rules, RealLife, DreamPicker } from './Panels';
 import { useNow, useSession, rate } from './hooks';
 import { Glyph, PHASE_GLYPH } from './icons';
@@ -123,7 +124,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   const offers = s.offers.filter((o) => o.to === me).length;
   const titles: Record<View, string> = {
     plateau: 'Plateau', fiche: viewing && viewing !== me ? `Fiche de ${viewP?.name}` : 'Ma fiche',
-    bourse: 'Bourse', holding: 'Holding et SCI', joueurs: 'Joueurs', journal: 'Journal', chat: 'Chat', carte: 'Angers : les biens et les travaux',
+    bourse: 'Bourse', casino: 'Casino d\'Angers', holding: 'Holding et SCI', joueurs: 'Joueurs', journal: 'Journal', chat: 'Chat', carte: 'Angers : les biens et les travaux',
   };
 
   return (
@@ -215,6 +216,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
                   {view === 'fiche' && viewP && <Sheet s={s} p={viewP} editable={viewP.id === me && !viewP.eliminated && s.phase === 'playing'} act={act} />}
                   {view === 'fiche' && !viewP && <p class="muted">Vous regardez la partie en spectateur.</p>}
                   {view === 'bourse' && <Market s={s} p={meP} act={act} />}
+                  {view === 'casino' && <CasinoPanel s={s} p={meP} act={act} />}
                   {view === 'holding' && <HoldingPanel s={s} p={meP} act={act} />}
                   {view === 'joueurs' && <Players s={s} me={me} act={act} onView={viewPlayer} />}
                   {view === 'journal' && <Journal s={s} />}
@@ -226,7 +228,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
             </>
           )}
 
-          <BottomNav view={view} setView={setView} badges={{ chat: unread, joueurs: offers }} holding={meP?.ring === 'large'} />
+          <BottomNav view={view} setView={setView} badges={{ chat: unread, joueurs: offers }} holding={meP?.ring === 'large'} casino={casinoOpen(s)} />
         </>
       )}
 

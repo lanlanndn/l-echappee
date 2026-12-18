@@ -8,7 +8,8 @@ import { Glyph, CELL_GLYPH, EVENT_GLYPH, LARGE_COLORS, type GlyphName } from './
 import type { LargeBusiness } from '../engine/data/board';
 import { rangeOf } from '../engine/economy';
 import { fmt, computeSheet } from '../engine/finance';
-import { playerById, quoteProperty, marketEligible, dreamCost, formationCost, waitingFor, FEE, shareOf, LARGE_SHARES, startupQuote } from '../engine/game';
+import { playerById, quoteProperty, marketEligible, dreamCost, formationCost, waitingFor, FEE, shareOf, LARGE_SHARES, startupQuote, casinoOpen } from '../engine/game';
+import { CASINO_COST, CASINO_SHARE } from '../engine/casino';
 import { pct, rate } from './hooks';
 
 type Act = (a: Action) => Promise<void>;
@@ -259,6 +260,13 @@ export function DealSummary({ card, s }: { card: DealCard; s: GameState }) {
         </div>
       )}
       {card.type === 'startup_sale' && <StartupFacts s={s} />}
+      {card.type === 'casino' && (
+        <div class="facts">
+          <div><span>Prix des parts</span><b>{fmt(CASINO_COST)}</b></div>
+          <div><span>Votre part</span><b class="good">{Math.round(CASINO_SHARE * 100)} % des mises perdues</b></div>
+          <div><span>Casino</span><b>{casinoOpen(s) ? 'Déjà ouvert' : 'Ouvre à l\'achat'}</b></div>
+        </div>
+      )}
       {card.lesson && <div class="lesson">{card.lesson}</div>}
     </div>
   );
@@ -311,6 +319,9 @@ function DealView({ s, card, buyer, me, act, fromAuction }: { s: GameState; card
       )}
       {card.type === 'business' && mine && (
         <div><button class="primary" disabled={buyer.cash < card.business!.cost} onClick={() => act({ type: 'buy' })}>Investir {fmt(card.business!.cost)}</button></div>
+      )}
+      {card.type === 'casino' && mine && (
+        <div><button class="primary" disabled={buyer.cash < CASINO_COST} onClick={() => act({ type: 'buy' })}>Investir {fmt(CASINO_COST)}</button></div>
       )}
       {card.type === 'startup_sale' && mine && (
         <div><button class="primary" onClick={() => act({ type: 'buy' })}>Vendre la start-up ({fmt(startupQuote(buyer)?.net ?? 0)} nets)</button></div>
