@@ -1,6 +1,8 @@
 // Types du moteur de « L'Échappée ».
 // L'état est un objet JSON simple : il se sérialise tel quel pour le réseau et la sauvegarde.
 
+import type { BjGame, BjMove, RouletteBet } from './casino';
+
 export type Ring = 'manege' | 'large';
 export type EcoPhase = 'expansion' | 'surchauffe' | 'recession' | 'reprise';
 export type Regime = 'nu' | 'lmnp' | 'pro';
@@ -137,10 +139,25 @@ export interface Player {
   sci?: Sci; // Grand Large : SCI (immobilier)
   sciStakes?: SciStake[]; // Grand Large : parts dans les SCI d'autres joueurs
   largeSmall?: { uid: string; id: string; name: string; cost: number; cashflow: number; icon: string }[]; // petites affaires du Grand Large
+  casino?: { paid: number; earned: number; since: number }; // parts du casino : 7 % de chaque mise perdue au casino
+  bj?: BjGame; // main de black jack en cours
+  casinoLast?: CasinoResult; // dernier coup joué au casino (pour l'affichage)
   eliminated: boolean;
   monthsPlayed: number;
   hostBot?: boolean; // confié à un robot par l'hôte : le joueur reprend la main en revenant
   stats: { bestDeal: string; bestDealValue: number; worstHit: string; worstHitValue: number };
+}
+
+/** Résultat d'un coup au casino. */
+export interface CasinoResult {
+  n: number; // numéro du coup (change à chaque partie jouée)
+  game: 'slots' | 'roulette' | 'blackjack';
+  bet: number; // total misé
+  ret: number; // somme rendue, mise comprise (0 = tout perdu)
+  reels?: string[]; // machine à sous
+  num?: number; // roulette : numéro sorti
+  on?: RouletteBet; // roulette : mise jouée
+  bj?: BjGame; // black jack : la table à la fin du coup
 }
 
 export interface Economy {
@@ -252,6 +269,7 @@ export interface GameState {
   paused?: boolean; // partie mise en pause par l'hôte
   seq: number; // numéro de version de l'état
   toast: { id: number; title: string; text: string; who?: string } | null;
+  casino?: { rounds: number; wagered: number; returned: number; toInvestors: number }; // comptes du casino (dès le premier investisseur)
 }
 
 export type Action =
@@ -279,6 +297,7 @@ export type Action =
   | { type: 'repay'; debtId: string; amount: number }
   | { type: 'toggle_insurance' }
   | { type: 'toggle_gli'; propertyId: string }
+  | { type: 'casino'; game: 'slots' | 'roulette' | 'blackjack'; bet?: number; on?: RouletteBet; move?: BjMove } // jouer au casino (libre)
   | { type: 'renovate'; propertyId: string } // lancer les travaux de rénovation énergétique
   | { type: 'offer_loan'; to: string; amount: number; annualRate: number; months: number }
   | { type: 'answer_offer'; offerId: string; accept: boolean }

@@ -201,6 +201,7 @@ export function computeSheet(p: Player, s: GameState): Sheet {
   }
   if (p.homeValue) assets.push({ label: '🏡 Résidence principale', amount: p.homeValue * eco.reIndex });
   for (const b of p.businesses) assets.push({ label: `🏪 ${b.name}`, amount: b.invested });
+  if (p.casino) assets.push({ label: '🎰 Parts du casino', amount: p.casino.paid });
   // Grand Large : trésorerie des sociétés, parts de SCI croisées.
   if (p.holdingCo?.cash) assets.push({ label: '🏛️ Trésorerie de la holding', amount: p.holdingCo.cash });
   if (p.sci?.cash) assets.push({ label: '🏠 Trésorerie de la SCI', amount: p.sci.cash });

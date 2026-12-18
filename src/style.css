@@ -389,6 +389,67 @@ table.sheet tr.head td { font-weight: 700; color: var(--ink-2); font-size: 0.78r
 .timer { font-variant-numeric: tabular-nums; font-weight: 700; }
 .timer.low { color: var(--bad); }
 
+/* Casino : machine à sous, roulette, black jack. Le tapis garde ses couleurs de casino en clair comme en sombre. */
+.v-casino .drawer { width: min(640px, 100vw); }
+.casino { --felt: #1d5c3f; --felt-line: rgba(255, 255, 255, 0.35); --rl-red: #b8322a; --rl-black: #1f1f1f; }
+.casino-tabs button { padding: 8px 2px; font-size: 0.82rem; }
+.casino-owners summary { cursor: pointer; }
+.casino-owners[open] summary { margin-bottom: 4px; }
+.casino-owner { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
+.chips { gap: 6px; }
+.chip { border-radius: 999px; min-width: 52px; font-variant-numeric: tabular-nums; }
+.chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.casino-game { gap: 10px; }
+.casino-outcome { margin: 0; font-weight: 700; font-size: 1.05rem; }
+.reels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; border-radius: 14px; background: var(--felt); }
+.reel { display: grid; place-items: center; height: 84px; border-radius: 10px; background: #fffdf8; font-size: 2.6rem; box-shadow: inset 0 -6px 12px rgba(0, 0, 0, 0.12); }
+.reels.spinning .reel { animation: reel-spin 0.12s linear infinite; filter: blur(2px); }
+@keyframes reel-spin { 0% { transform: translateY(-8px); } 100% { transform: translateY(8px); } }
+.paytable { border-collapse: collapse; margin: 6px 0; }
+.paytable td { padding: 2px 12px 2px 0; font-variant-numeric: tabular-nums; }
+.roulette-result { display: flex; align-items: center; gap: 12px; }
+.ball { width: 52px; height: 52px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 1.3rem; color: #fff;
+  background: var(--surface-2); color: var(--ink); border: 2px solid var(--line); font-variant-numeric: tabular-nums; }
+.ball.rouge { background: var(--rl-red); color: #fff; border-color: var(--rl-red); }
+.ball.noir { background: var(--rl-black); color: #fff; border-color: var(--rl-black); }
+.ball.vert { background: #1f8a4c; color: #fff; border-color: #1f8a4c; }
+.ball.spinning { border: 4px dotted var(--ink-2); background: transparent; animation: ball-spin 0.5s linear infinite; }
+@keyframes ball-spin { to { transform: rotate(360deg); } }
+.rl-table { display: grid; grid-template-columns: 1.1fr repeat(12, minmax(0, 1fr)) 1.3fr; grid-template-rows: repeat(5, 34px); gap: 2px;
+  padding: 6px; border-radius: 12px; background: var(--felt); }
+.rl { padding: 0; border-radius: 4px; border: 1px solid var(--felt-line); background: transparent; color: #fff; font-size: 0.78rem; font-weight: 700;
+  font-variant-numeric: tabular-nums; min-width: 0; }
+.rl:hover:not(:disabled) { border-color: #fff; }
+.rl.red { background: var(--rl-red); }
+.rl.black { background: var(--rl-black); }
+.rl.zero { grid-row: 1 / 4; grid-column: 1; background: #1f8a4c; }
+.rl.col { font-size: 0.68rem; }
+.rl.dz { grid-row: 4; }
+.rl.dz1 { grid-column: 2 / 6; } .rl.dz2 { grid-column: 6 / 10; } .rl.dz3 { grid-column: 10 / 14; }
+.rl.out { grid-row: 5; }
+.rl.o1 { grid-column: 2 / 4; } .rl.o2 { grid-column: 4 / 6; } .rl.o3 { grid-column: 6 / 8; } .rl.o4 { grid-column: 8 / 10; } .rl.o5 { grid-column: 10 / 12; } .rl.o6 { grid-column: 12 / 14; }
+.rl.out.red, .rl.out.black { font-size: 1rem; }
+.rl.on { outline: 3px solid #f4c84a; outline-offset: -2px; box-shadow: 0 0 0 2px #f4c84a; z-index: 1; }
+.rl.hit { box-shadow: inset 0 0 0 3px #fff; }
+.bj-table { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: 14px; background: var(--felt); color: #fff; }
+.bj-table .label { color: rgba(255, 255, 255, 0.85); }
+.bj-table .good { color: #9be3b5; } .bj-table .bad { color: #ffb0a5; }
+.bj-hand { padding: 6px; border-radius: 10px; border: 1px solid transparent; }
+.bj-hand.current { border-color: #f4c84a; }
+.cards { gap: 6px; }
+.pcard { width: 44px; height: 62px; border-radius: 7px; background: #fffdf8; color: #1f1f1f; display: inline-flex; flex-direction: column; align-items: center;
+  justify-content: center; font-weight: 800; font-size: 1.1rem; line-height: 1; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3); }
+.pcard small { font-size: 1rem; }
+.pcard.red { color: #b8322a; }
+.pcard.back { background: repeating-linear-gradient(45deg, #7a2a24 0 6px, #94362e 6px 12px); border: 3px solid #fffdf8; }
+@media (max-width: 560px) {
+  .rl-table { grid-template-rows: repeat(5, 30px); padding: 4px; gap: 1px; }
+  .rl { font-size: 0.66rem; }
+  .rl.col { font-size: 0.56rem; }
+  .reel { height: 70px; font-size: 2.2rem; }
+}
+@media (prefers-reduced-motion: reduce) { .reels.spinning .reel, .ball.spinning { animation: none; } }
+
 /* Bourse : panneau élargi et courbes */
 .v-bourse .drawer { width: min(1120px, 100vw); }
 .stock-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }

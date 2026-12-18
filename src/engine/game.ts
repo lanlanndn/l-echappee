@@ -12,6 +12,11 @@ import type { DealCard, Effect } from './data/cards';
 import { instrument } from './data/instruments';
 import { WORKS, canRenovate, worksQuote, rollDpe } from './renovation';
 import {
+  CASINO_COST, CASINO_SHARE, BET_MIN, BET_MAX, spinSlots, spinRoulette, rouletteMult, validRouletteBet,
+  bjDeal, bjAdvance, bjHit, bjStand, bjDouble, bjSplit, bjSettle, bjBotMove, canDouble, canSplit,
+} from './casino';
+import type { RouletteBet } from './casino';
+import {
   STRUCT_TAX, SCI_MAX_OPEN, SCI_STEPS, investable, valueFactor, proRatio, newHolding, newSci, propFlow, companyFlow, hasHoldingAssets,
   sciGross, sciOutside, stakePrice, sciPropertyQuote, payPlan, drawRate, structNet,
 } from './structures';
@@ -271,7 +276,7 @@ function admin(s: GameState, actorId: string, a: Extract<Action, { type: 'admin'
   fail('Commande inconnue.');
 }
 
-const FREE = new Set(['trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'renovate', 'offer_loan', 'answer_offer', 'large_sell',
+const FREE = new Set(['casino', 'trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'renovate', 'offer_loan', 'answer_offer', 'large_sell',
   'holding_mix', 'struct_cash', 'sci_config', 'sci_repay', 'sci_buy']);
 const isFreeAction = (a: Action) => FREE.has(a.type);
 
@@ -926,7 +931,8 @@ function pickDeal(s: GameState, p: Player, size: 'small' | 'big') {
   let id = draw(s, size);
   // Une introduction en bourse n'a lieu qu'une fois : si le titre est déjà coté, on pioche la carte suivante.
   // La vente de la start-up n'est proposée qu'à celui qui en détient une.
-  const skip = (c: DealCard) => (c.stock?.ipo && s.economy.prices[c.stock.symbol] !== undefined) || (c.type === 'startup_sale' && !startupOf(p));
+  const skip = (c: DealCard) => (c.stock?.ipo && s.economy.prices[c.stock.symbol] !== undefined) || (c.type === 'startup_sale' && !startupOf(p))
+    || (c.type === 'casino' && !!p.casino); // on n'achète qu'une fois des parts du casino
   for (let i = 0; i < 4 && skip(dealById(id)); i++) id = draw(s, size);
   const card = dealById(id);
   if (card.stock && card.type === 'stock') {
@@ -992,6 +998,8 @@ function buyDeal(s: GameState, p: Player, card: DealCard, choice: ApportChoice, 
     bumpStat(p, card.title, q.flow * 12);
   } else if (card.type === 'startup_sale') {
     sellStartup(s, p);
+  } else if (card.type === 'casino') {
+    buyCasino(s, p);
   } else if (card.type === 'business') {
     const b = card.business!;
     if (p.cash < b.cost) fail(`Il faut ${fmt(b.cost)}.`);
@@ -1056,6 +1064,121 @@ export function growStartups(s: GameState) {
     }
     if (p.ring === 'large') p.largeIncome = round(p.largeIncome + b.cashflow - before);
   }
+}
+
+// ---------------------------------------------------------------- casino d'Angers
+
+/** Le casino ouvre dès qu'un joueur y a investi. */
+export const casinoOpen = (s: GameState) => s.players.some((p) => p.casino);
+export const casinoInvestors = (s: GameState) => s.players.filter((p) => p.casino && !p.eliminated);
+
+function buyCasino(s: GameState, p: Player) {
+  if (p.casino) fail('Vous avez déjà des parts du casino.');
+  if (p.cash < CASINO_COST) fail(`Il faut ${fmt(CASINO_COST)}.`);
+  const first = !casinoOpen(s);
+  p.cash -= CASINO_COST;
+  p.casino = { paid: CASINO_COST, earned: 0, since: s.month };
+  s.casino ??= { rounds: 0, wagered: 0, returned: 0, toInvestors: 0 };
+  log(s, `🎰 ${p.name} prend des parts du casino d'Angers pour ${fmt(CASINO_COST)} : 7 % de chaque mise perdue lui reviendra.${first ? ' Le casino ouvre ses portes : onglet Casino, à côté de la Bourse.' : ''}`, p.id, 'good');
+  if (first) toast(s, 'Le casino ouvre !', 'Machine à sous, black jack et roulette : onglet Casino.');
+}
+
+function checkBet(p: Player, bet: number | undefined): number {
+  if (typeof bet !== 'number' || !Number.isInteger(bet) || bet < BET_MIN || bet > BET_MAX) fail(`Mise entre ${fmt(BET_MIN)} et ${fmt(BET_MAX)}, en euros entiers.`);
+  if (p.cash < bet!) fail('Pas assez de trésorerie pour cette mise.');
+  return bet!;
+}
+
+const casinoName = { slots: 'à la machine à sous', roulette: 'à la roulette', blackjack: 'au black jack' } as const;
+
+/** Fin d'un coup : comptes du casino, 7 % des mises perdues à chaque investisseur, journal pour les gros coups. */
+function settleCasino(s: GameState, p: Player, game: keyof typeof casinoName, stake: number, ret: number, lost: number, extra: Partial<NonNullable<Player['casinoLast']>>) {
+  p.cash += ret;
+  const c = (s.casino ??= { rounds: 0, wagered: 0, returned: 0, toInvestors: 0 });
+  c.rounds++;
+  c.wagered += stake;
+  c.returned += ret;
+  if (lost > 0) {
+    const cut = Math.round(lost * CASINO_SHARE * 100) / 100;
+    for (const inv of casinoInvestors(s)) {
+      inv.cash += cut;
+      inv.casino!.earned = Math.round((inv.casino!.earned + cut) * 100) / 100;
+      c.toInvestors = Math.round((c.toInvestors + cut) * 100) / 100;
+    }
+  }
+  p.casinoLast = { n: (p.casinoLast?.n ?? 0) + 1, game, bet: stake, ret, ...extra };
+  const net = ret - stake;
+  if (net >= 2000) {
+    log(s, `🎰 ${p.name} gagne ${fmt(net)} ${casinoName[game]} (mise ${fmt(stake)}).`, p.id, 'good');
+    if (net >= 10000) toast(s, 'Jackpot au casino !', `${p.name} gagne ${fmt(net)} ${casinoName[game]}.`, p.id);
+  } else if (net <= -2000) log(s, `🎰 ${p.name} perd ${fmt(-net)} ${casinoName[game]}.`, p.id, 'bad');
+  if (net !== 0) bumpStat(p, `Casino (${casinoName[game]})`, net);
+}
+
+function playCasino(s: GameState, p: Player, a: Extract<Action, { type: 'casino' }>) {
+  if (!casinoOpen(s)) fail('Le casino n\'est pas encore construit : il faut qu\'un joueur y investisse.');
+  const rand = () => next(s);
+  if (a.game === 'slots') {
+    const bet = checkBet(p, a.bet);
+    p.cash -= bet;
+    const r = spinSlots(rand);
+    const ret = bet * r.mult;
+    return settleCasino(s, p, 'slots', bet, ret, ret === 0 ? bet : 0, { reels: r.reels });
+  }
+  if (a.game === 'roulette') {
+    if (!validRouletteBet(a.on)) fail('Choisissez sur quoi miser.');
+    const bet = checkBet(p, a.bet);
+    p.cash -= bet;
+    const n = spinRoulette(rand);
+    const ret = bet * rouletteMult(a.on as RouletteBet, n);
+    return settleCasino(s, p, 'roulette', bet, ret, ret === 0 ? bet : 0, { num: n, on: a.on });
+  }
+  if (a.game !== 'blackjack') fail('Jeu inconnu.');
+  const move = a.move ?? 'deal';
+  if (move === 'deal') {
+    if (p.bj) fail('Finissez d\'abord la main en cours.');
+    const bet = checkBet(p, a.bet);
+    p.cash -= bet;
+    p.bj = bjDeal(rand, bet);
+  } else {
+    const g = p.bj ?? fail('Aucune main en cours : distribuez d\'abord.');
+    const h = g.hands[g.i];
+    if (move === 'hit') bjHit(rand, g);
+    else if (move === 'stand') bjStand(g);
+    else if (move === 'double') {
+      if (!canDouble(g)) fail('On ne double que sur les deux premières cartes.');
+      if (p.cash < h.bet) fail('Pas assez de trésorerie pour doubler.');
+      p.cash -= h.bet;
+      bjDouble(rand, g);
+    } else if (move === 'split') {
+      if (!canSplit(g)) fail('On ne sépare que deux cartes de même valeur, une seule fois.');
+      if (p.cash < h.bet) fail('Pas assez de trésorerie pour séparer.');
+      p.cash -= h.bet;
+      bjSplit(g);
+    } else fail('Coup inconnu.');
+  }
+  const g = p.bj!;
+  if (bjAdvance(rand, g)) {
+    const stake = g.hands.reduce((x, h) => x + h.bet, 0);
+    const r = bjSettle(rand, g);
+    delete p.bj;
+    settleCasino(s, p, 'blackjack', stake, r.ret, r.lost, { bj: g });
+  }
+}
+
+/** Un robot fait parfois une petite partie au casino (une fin de tour sur quatre), avec 0,5 à 1,5 % de sa trésorerie. */
+function botCasino(s: GameState, p: Player, tryRun: (a: Action) => boolean) {
+  if (!casinoOpen(s) || p.cash < 3000 || next(s) > 0.25) return;
+  const bet = Math.max(BET_MIN, Math.min(BET_MAX, Math.round((p.cash * (0.005 + next(s) * 0.01)) / 10) * 10));
+  const r = next(s);
+  if (r < 0.35) { tryRun({ type: 'casino', game: 'slots', bet }); return; }
+  if (r < 0.7) {
+    const on: RouletteBet = next(s) < 0.8 ? { kind: next(s) < 0.5 ? 'red' : 'black' } : { kind: 'number', n: Math.floor(next(s) * 37) };
+    tryRun({ type: 'casino', game: 'roulette', bet, on });
+    return;
+  }
+  if (!tryRun({ type: 'casino', game: 'blackjack', move: 'deal', bet })) return;
+  for (let i = 0; i < 12 && p.bj; i++) if (!tryRun({ type: 'casino', game: 'blackjack', move: bjBotMove(p.bj) })) tryRun({ type: 'casino', game: 'blackjack', move: 'stand' });
 }
 
 function passDeal(s: GameState, p: Player) {
@@ -2057,6 +2180,8 @@ function freeAction(s: GameState, p: Player, a: Action) {
     }
     case 'renovate':
       return startWorks(s, p, a.propertyId);
+    case 'casino':
+      return playCasino(s, p, a);
     case 'offer_loan': {
       const to = playerById(s, a.to) ?? fail('Joueur inconnu.');
       if (to.id === p.id) fail('On ne se prête pas à soi-même.');
@@ -2178,6 +2303,7 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
           for (const x of props) { if (p.cash >= 0) break; tryRun({ type: 'large_sell', what: 'property', id: x.pr.id }); }
         }
         if (p.ring === 'large') botStructures(s, p, tryRun);
+        botCasino(s, p, tryRun);
         // Valeurs refuges : quand la récession est là ou s'annonce, une partie de la trésorerie part en or et en obligations,
         // revendue quand la reprise arrive.
         const eco = s.economy;
@@ -2249,6 +2375,7 @@ function botDeal(s: GameState, p: Player, card: DealCard): Action | null {
     return p.cash - b.cost >= reserve && b.cashflow / b.cost >= 0.015 ? { type: 'buy' } : null;
   }
   if (card.type === 'startup_sale') return startupQuote(p) ? { type: 'buy' } : null;
+  if (card.type === 'casino') return !p.casino && p.cash - CASINO_COST >= 20000 ? { type: 'buy' } : null; // placement de riche : peu de joueurs à table
   const sym = card.stock!.symbol;
   const price = s.economy.prices[sym];
   if (card.type === 'scpi') {
