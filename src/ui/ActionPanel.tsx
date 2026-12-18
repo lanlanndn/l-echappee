@@ -8,7 +8,7 @@ import { Glyph, CELL_GLYPH, EVENT_GLYPH, LARGE_COLORS, type GlyphName } from './
 import type { LargeBusiness } from '../engine/data/board';
 import { rangeOf } from '../engine/economy';
 import { fmt, computeSheet } from '../engine/finance';
-import { playerById, quoteProperty, marketEligible, dreamCost, formationCost, waitingFor, FEE, shareOf, LARGE_SHARES, startupQuote, casinoOpen } from '../engine/game';
+import { playerById, quoteProperty, marketEligible, dreamCost, formationCost, waitingFor, FEE, shareOf, LARGE_SHARES, startupQuote } from '../engine/game';
 import { CASINO_COST, CASINO_SHARE } from '../engine/casino';
 import { pct, rate } from './hooks';
 
@@ -264,7 +264,6 @@ export function DealSummary({ card, s }: { card: DealCard; s: GameState }) {
         <div class="facts">
           <div><span>Prix des parts</span><b>{fmt(CASINO_COST)}</b></div>
           <div><span>Votre part</span><b class="good">{Math.round(CASINO_SHARE * 100)} % des mises perdues</b></div>
-          <div><span>Casino</span><b>{casinoOpen(s) ? 'Déjà ouvert' : 'Ouvre à l\'achat'}</b></div>
         </div>
       )}
       {card.lesson && <div class="lesson">{card.lesson}</div>}

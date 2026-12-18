@@ -932,7 +932,7 @@ function pickDeal(s: GameState, p: Player, size: 'small' | 'big') {
   // Une introduction en bourse n'a lieu qu'une fois : si le titre est déjà coté, on pioche la carte suivante.
   // La vente de la start-up n'est proposée qu'à celui qui en détient une.
   const skip = (c: DealCard) => (c.stock?.ipo && s.economy.prices[c.stock.symbol] !== undefined) || (c.type === 'startup_sale' && !startupOf(p))
-    || (c.type === 'casino' && !!p.casino); // on n'achète qu'une fois des parts du casino
+    || (c.type === 'casino' && casinoOpen(s)); // un seul investisseur : une fois le casino financé, la carte ne sort plus
   for (let i = 0; i < 4 && skip(dealById(id)); i++) id = draw(s, size);
   const card = dealById(id);
   if (card.stock && card.type === 'stock') {
@@ -1073,14 +1073,13 @@ export const casinoOpen = (s: GameState) => s.players.some((p) => p.casino);
 export const casinoInvestors = (s: GameState) => s.players.filter((p) => p.casino && !p.eliminated);
 
 function buyCasino(s: GameState, p: Player) {
-  if (p.casino) fail('Vous avez déjà des parts du casino.');
+  if (casinoOpen(s)) fail('Le casino a déjà trouvé son investisseur.');
   if (p.cash < CASINO_COST) fail(`Il faut ${fmt(CASINO_COST)}.`);
-  const first = !casinoOpen(s);
   p.cash -= CASINO_COST;
   p.casino = { paid: CASINO_COST, earned: 0, since: s.month };
   s.casino ??= { rounds: 0, wagered: 0, returned: 0, toInvestors: 0 };
-  log(s, `🎰 ${p.name} prend des parts du casino d'Angers pour ${fmt(CASINO_COST)} : 7 % de chaque mise perdue lui reviendra.${first ? ' Le casino ouvre ses portes : onglet Casino, à côté de la Bourse.' : ''}`, p.id, 'good');
-  if (first) toast(s, 'Le casino ouvre !', 'Machine à sous, black jack et roulette : onglet Casino.');
+  log(s, `🎰 ${p.name} prend des parts du casino d'Angers pour ${fmt(CASINO_COST)} : 7 % de chaque mise perdue lui reviendra. Le casino ouvre ses portes : onglet Casino, à côté de la Bourse.`, p.id, 'good');
+  toast(s, 'Le casino ouvre !', 'Machine à sous, black jack et roulette : onglet Casino.');
 }
 
 function checkBet(p: Player, bet: number | undefined): number {

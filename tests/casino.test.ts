@@ -103,7 +103,7 @@ describe('casino dans la partie', () => {
     expect(r.error).toMatch(/pas encore construit/);
   });
 
-  it('acheter des parts ouvre le casino, et la carte n\'est plus proposée à cet investisseur', () => {
+  it('acheter des parts ouvre le casino, et la carte ne sort plus pour personne', () => {
     let s = applyAction(setup(), 'h', { type: 'pick_deal', size: 'small' }).state;
     expect((s.pending as { cardId: string }).cardId).toBe('s-casino');
     s = applyAction(s, 'h', { type: 'buy' }).state;
@@ -116,6 +116,14 @@ describe('casino dans la partie', () => {
     s.decks.small = ['s-blog', 's-casino'];
     s = applyAction(s, 'h', { type: 'pick_deal', size: 'small' }).state;
     expect((s.pending as { cardId: string }).cardId).toBe('s-blog');
+
+    // Un autre joueur ne la pioche pas non plus.
+    const other = s.players.find((x) => x.isBot)!;
+    s.current = s.order.indexOf(other.id);
+    s.pending = { kind: 'choose_deal' };
+    s.decks.small = ['s-pizza', 's-casino'];
+    s = applyAction(s, other.id, { type: 'pick_deal', size: 'small' }).state;
+    expect((s.pending as { cardId: string }).cardId).toBe('s-pizza');
   });
 
   it('7 % de chaque mise perdue reviennent à chaque investisseur, à tout moment', () => {
