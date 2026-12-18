@@ -224,7 +224,7 @@ function WorksCard({ s, p, pr, act, onClose }: { s: GameState; p: Player; pr: Pr
 /** Biens immobiliers d'un joueur, avec le bouton « Travaux » pour les siens. */
 function PropertyList({ s, p, mine, act }: { s: GameState; p: Player; mine: boolean; act?: Act }) {
   const [open, setOpen] = useState<string | null>(null);
-  if (!p.properties.length) return null;
+  if (!p.properties.length && !p.casino) return null;
   return (
     <ul class="prop-list">
       {p.properties.map((pr) => {
@@ -243,6 +243,15 @@ function PropertyList({ s, p, mine, act }: { s: GameState; p: Player; mine: bool
           </li>
         );
       })}
+      {p.casino && (
+        <li key="casino">
+          <div class="prop-row">
+            <span aria-hidden="true">🎰</span>
+            <span class="grow ellipsis" title="Parts du casino d'Angers">Casino d'Angers (parts)</span>
+            <span class="small muted prop-fig" title={`Rapporté depuis l'achat des parts (${fmt(p.casino.paid)} investis)`}>{fmt(p.casino.earned)} rapportés</span>
+          </div>
+        </li>
+      )}
     </ul>
   );
 }
@@ -267,7 +276,7 @@ export function AngersPanel({ s, me, act }: { s: GameState; me?: string; act?: A
               <b class="angers-name ellipsis">{p.name}</b>
               <span class="angers-bar"><span style={{ width: `${((n[id] ?? 0) / max) * 100}%`, background: p.color }} /></span>
               <b class="angers-n">{n[id] ?? 0}</b>
-              {p.properties.length > 0 && <div class="angers-list"><PropertyList s={s} p={p} mine={p.id === me} act={act} /></div>}
+              {(p.properties.length > 0 || p.casino) && <div class="angers-list"><PropertyList s={s} p={p} mine={p.id === me} act={act} /></div>}
               {(() => {
                 const others = [...new Set(list.filter((a) => !p.properties.some((pr) => pr.name === a.name)).map((a) => a.name))];
                 return others.length > 0 && <span class="angers-list small muted">🏪 {others.join(' · ')}</span>;

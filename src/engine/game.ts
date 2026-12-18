@@ -1079,7 +1079,7 @@ function buyCasino(s: GameState, p: Player) {
   p.cash -= CASINO_COST;
   p.casino = { paid: CASINO_COST, earned: 0, since: s.month };
   s.casino ??= { rounds: 0, wagered: 0, returned: 0, toInvestors: 0 };
-  log(s, `🎰 ${p.name} prend des parts du casino d'Angers pour ${fmt(CASINO_COST)} : 7 % de chaque mise perdue lui reviendra. Le casino ouvre ses portes : onglet Casino, à côté de la Bourse.`, p.id, 'good');
+  log(s, `🎰 ${p.name} prend des parts du casino d'Angers pour ${fmt(CASINO_COST)} : ${Math.round(CASINO_SHARE * 100)} % de chaque mise perdue lui reviendra. Le casino ouvre ses portes : onglet Casino, à côté de la Bourse.`, p.id, 'good');
   toast(s, 'Le casino ouvre !', 'Machine à sous, black jack et roulette : onglet Casino.');
 }
 
@@ -1099,7 +1099,7 @@ export function casinoPots(s: GameState): Record<Pot, number> {
   return (c.pots ??= { ...POT_SEED });
 }
 
-/** Fin d'un coup : comptes du casino, 7 % des mises perdues à chaque investisseur, journal pour les gros coups. */
+/** Fin d'un coup : comptes du casino, 10 % des mises perdues à chaque investisseur, journal pour les gros coups. */
 function settleCasino(s: GameState, p: Player, game: keyof typeof casinoName, stake: number, ret: number, lost: number, extra: Partial<NonNullable<Player['casinoLast']>>) {
   ret = cents(ret);
   p.cash += ret;

@@ -149,7 +149,7 @@ describe('casino dans la partie', () => {
     expect((s.pending as { cardId: string }).cardId).toBe('s-pizza');
   });
 
-  it('7 % de chaque mise perdue reviennent à chaque investisseur, à tout moment', () => {
+  it('10 % de chaque mise perdue reviennent à chaque investisseur, à tout moment', () => {
     const s = setup();
     const inv = bot(s);
     inv.casino = { paid: CASINO_COST, earned: 0, since: 0 };
@@ -165,8 +165,8 @@ describe('casino dans la partie', () => {
       if (after < before) lostTotal += 100;
       else expect(after - before).toBe(3500);
     }
-    expect(bot(st).casino!.earned).toBeCloseTo(lostTotal * 0.07, 6);
-    expect(bot(st).cash).toBeCloseTo(inv.cash + lostTotal * 0.07, 6);
+    expect(bot(st).casino!.earned).toBeCloseTo(lostTotal * 0.1, 6);
+    expect(bot(st).cash).toBeCloseTo(inv.cash + lostTotal * 0.1, 6);
     expect(st.casino!.rounds).toBe(40);
     expect(st.casino!.wagered).toBe(4000);
   });
@@ -336,7 +336,7 @@ describe('machines vidéo : probabilités (toujours en faveur de la maison)', ()
 describe('machines vidéo dans la partie', () => {
   const open = (seed = 7) => { const s = setup(seed); bot(s).casino = { paid: CASINO_COST, earned: 0, since: 0 }; return s; };
 
-  it('chaque machine se joue, la trésorerie suit le gain et l\'investisseur touche 7 % de la perte', () => {
+  it('chaque machine se joue, la trésorerie suit le gain et l\'investisseur touche 10 % de la perte', () => {
     for (const game of ['dragon', 'bonanza', 'mega'] as const) {
       let s = open();
       for (let i = 0; i < 30; i++) {
@@ -349,7 +349,7 @@ describe('machines vidéo dans la partie', () => {
         expect(last.game).toBe(game);
         expect(last[game]).toBeTruthy();
         expect(playerById(s, 'h')!.cash).toBeCloseTo(cash - 100 + last.ret, 6);
-        expect(bot(s).cash).toBeCloseTo(invCash + Math.max(0, 100 - last.ret) * 0.07, 6);
+        expect(bot(s).cash).toBeCloseTo(invCash + Math.max(0, 100 - last.ret) * 0.1, 6);
       }
     }
   });
@@ -415,7 +415,7 @@ describe('démineur dans la partie', () => {
     lost = last.mines!.boom !== undefined;
     if (lost) {
       expect(last.ret).toBe(0);
-      expect(bot(s).casino!.earned).toBeCloseTo(7, 6);
+      expect(bot(s).casino!.earned).toBeCloseTo(10, 6);
     } else expect(last.ret).toBe(100 * minesMult(1, 24));
     expect(p.cash).toBeCloseTo(49_900 + last.ret, 6);
   });
