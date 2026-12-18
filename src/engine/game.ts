@@ -10,6 +10,7 @@ import type { LargeBusiness, LargeDreamCell } from './data/board';
 import { DEALS, MARKET, IMPREVUS, VIE, dealById, marketById, imprevuById, choiceById } from './data/cards';
 import type { DealCard, Effect } from './data/cards';
 import { instrument } from './data/instruments';
+import { WORKS, canRenovate, worksQuote, rollDpe } from './renovation';
 import {
   STRUCT_TAX, SCI_MAX_OPEN, SCI_STEPS, investable, valueFactor, proRatio, newHolding, newSci, propFlow, companyFlow, hasHoldingAssets,
   sciGross, sciOutside, stakePrice, sciPropertyQuote, payPlan, drawRate, structNet,
@@ -270,7 +271,7 @@ function admin(s: GameState, actorId: string, a: Extract<Action, { type: 'admin'
   fail('Commande inconnue.');
 }
 
-const FREE = new Set(['trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'offer_loan', 'answer_offer', 'large_sell',
+const FREE = new Set(['trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'renovate', 'offer_loan', 'answer_offer', 'large_sell',
   'holding_mix', 'struct_cash', 'sci_config', 'sci_repay', 'sci_buy']);
 const isFreeAction = (a: Action) => FREE.has(a.type);
 
@@ -437,6 +438,7 @@ function yearEnd(s: GameState) {
   const infl = s.economy.inflation;
   const irl = Math.min(infl, 0.035);
   log(s, `🗓️ Nouvelle année : inflation de ${(infl * 100).toFixed(1)} %. Les dépenses augmentent, les salaires suivent à 70 %, les loyers sont indexés (IRL, plafonné à 3,5 %).`, undefined, 'info');
+  growStartups(s);
   for (const p of active(s)) {
     if (p.ring !== 'manege') {
       if (p.largeLifestyle) p.largeLifestyle = round(p.largeLifestyle * (1 + infl));
@@ -518,6 +520,7 @@ function payday(s: GameState, p: Player) {
         }
       }
     }
+    for (let m = 0; m < M; m++) tickWorks(s, p);
     if (h) h.cash = round(h.cash);
     if (p.sci) p.sci.cash = round(p.sci.cash);
     // La holding ne couvre pas son prêt : le joueur complète en compte courant.
@@ -578,9 +581,68 @@ function monthlyTick(s: GameState, p: Player) {
     }
     if (pr.vacantMonths > 0) pr.vacantMonths--;
   }
+  tickWorks(s, p);
   if (p.unemployedTurns > 0) {
     p.unemployedTurns--;
     if (p.unemployedTurns === 0) log(s, `${p.name} retrouve un emploi.`, p.id, 'good');
+  }
+}
+
+// ---------------------------------------------------------------- travaux de rénovation
+
+/** Lance le chantier : payé d'avance, une seule fois par bien. Sur le Manège, le logement est vide pendant les travaux. */
+function startWorks(s: GameState, p: Player, propertyId: string) {
+  const pr = p.properties.find((x) => x.id === propertyId) ?? fail('Bien inconnu.');
+  if (pr.works) fail('Les travaux sont déjà en cours.');
+  if (pr.renovated) fail('Ce bien a déjà eu son chantier de rénovation : on ne rénove qu\'une fois.');
+  if (!canRenovate(pr)) fail(pr.dpe === 'A' ? 'Ce bien est déjà classé A.' : 'Ce bien n\'a pas de DPE : pas de rénovation énergétique possible.');
+  const q = worksQuote(pr);
+  if (p.ring === 'large') payInvest(s, p, q.cost);
+  else {
+    if (q.cost > p.cash) fail(`Il faut ${fmt(q.cost)} d'avance : votre trésorerie est de ${fmt(Math.max(0, p.cash))}.`);
+    p.cash -= q.cost;
+    pr.vacantMonths = Math.max(pr.vacantMonths, q.months);
+  }
+  pr.works = { cost: q.cost, left: q.months };
+  pr.renovated = true;
+  log(s, `🏗️ ${p.name} lance la rénovation énergétique de « ${pr.name} » (DPE ${pr.dpe}) : ${fmt(q.cost)} payés d'avance, ${q.months} mois de chantier.`, p.id);
+}
+
+/** Un mois de chantier : à la fin, faillite de l'artisan (rare), dépassement du devis (une fois sur trois) et nouveau DPE. */
+export function tickWorks(s: GameState, p: Player) {
+  for (const pr of p.properties) {
+    const w = pr.works;
+    if (!w) continue;
+    if (--w.left > 0) continue;
+    pr.works = undefined;
+    if (next(s) < WORKS.bankrupt) {
+      const refund = round(w.cost * WORKS.refund);
+      p.cash += refund;
+      pr.vacantMonths = 0;
+      log(s, `💥 L'artisan chargé de « ${pr.name} » fait faillite : chantier annulé, ${fmt(refund)} remboursés sur ${fmt(w.cost)}. Le DPE reste ${pr.dpe}.`, p.id, 'bad');
+      toast(s, 'Artisan en faillite', `Les travaux de ${p.name} sont annulés : la moitié seulement est remboursée.`, p.id);
+      bumpStat(p, `Artisan en faillite (${pr.name})`, refund - w.cost);
+      pr.worksCost = (pr.worksCost ?? 0) + w.cost - refund;
+      continue;
+    }
+    let extra = 0;
+    if (next(s) < WORKS.overrun) {
+      extra = round((w.cost * (WORKS.overrunMin + next(s) * (WORKS.overrunMax - WORKS.overrunMin))) / 100) * 100;
+      if (p.ring === 'large') largeCharge(s, p, extra, 'Dépassement du devis');
+      else p.cash -= extra;
+    }
+    const from = pr.dpe;
+    const r = rollDpe(from, next(s));
+    const oldFlow = propFlow(pr);
+    pr.dpe = r.dpe;
+    pr.uplift = (pr.uplift ?? 1) * (1 + WORKS.valuePerClass * r.gain);
+    pr.rent = round(pr.rent * (1 + WORKS.rentPerClass * r.gain));
+    pr.banned = false;
+    pr.worksCost = (pr.worksCost ?? 0) + w.cost + extra;
+    if (p.ring === 'large') sciFlowChanged(s, p, propFlow(pr) - oldFlow);
+    const gainTxt = `+${Math.round(WORKS.valuePerClass * r.gain * 100)} % de valeur, loyer ${fmt(pr.rent)}`;
+    log(s, `✅ Travaux terminés à « ${pr.name} » : DPE ${from} → ${r.dpe} (${gainTxt})${extra ? `. Dépassement du devis : ${fmt(extra)}` : ''}.`, p.id, extra ? 'info' : 'good');
+    toast(s, `DPE ${from} → ${r.dpe}`, `${p.name} a rénové « ${pr.name} » : ${gainTxt}${extra ? `, mais ${fmt(extra)} de dépassement` : ''}.`, p.id);
   }
 }
 
@@ -863,7 +925,9 @@ function applyImprevu(s: GameState, p: Player) {
 function pickDeal(s: GameState, p: Player, size: 'small' | 'big') {
   let id = draw(s, size);
   // Une introduction en bourse n'a lieu qu'une fois : si le titre est déjà coté, on pioche la carte suivante.
-  if (dealById(id).stock?.ipo && s.economy.prices[dealById(id).stock!.symbol] !== undefined) id = draw(s, size);
+  // La vente de la start-up n'est proposée qu'à celui qui en détient une.
+  const skip = (c: DealCard) => (c.stock?.ipo && s.economy.prices[c.stock.symbol] !== undefined) || (c.type === 'startup_sale' && !startupOf(p));
+  for (let i = 0; i < 4 && skip(dealById(id)); i++) id = draw(s, size);
   const card = dealById(id);
   if (card.stock && card.type === 'stock') {
     const e = s.economy;
@@ -926,6 +990,8 @@ function buyDeal(s: GameState, p: Player, card: DealCard, choice: ApportChoice, 
     p.properties.push(pr);
     log(s, `🏠 ${p.name} achète « ${card.title} » : ${fmt(q.cashNeeded)} d'apport et de frais, flux ${fmt(q.flow)} par mois avant impôt.`, p.id, 'good');
     bumpStat(p, card.title, q.flow * 12);
+  } else if (card.type === 'startup_sale') {
+    sellStartup(s, p);
   } else if (card.type === 'business') {
     const b = card.business!;
     if (p.cash < b.cost) fail(`Il faut ${fmt(b.cost)}.`);
@@ -939,6 +1005,57 @@ function buyDeal(s: GameState, p: Player, card: DealCard, choice: ApportChoice, 
     tradeBuy(s, p, sym, qty);
   }
   s.pending = { kind: 'end' };
+}
+
+// ---------------------------------------------------------------- start-up d'un ami
+
+/** Start-up d'un ami détenue par le joueur (les anciennes sauvegardes n'ont pas de valorisation : elle part de la mise). */
+export function startupOf(p: Player) {
+  return p.businesses.find((x) => x.startup || x.name === 'Start-up de votre ami');
+}
+
+export const STARTUP_SALE_MULT = 5;
+
+/** Offre de rachat de la start-up : 5 fois sa valeur actuelle, flat tax sur la plus-value. */
+export function startupQuote(p: Player) {
+  const b = startupOf(p);
+  if (!b) return null;
+  const value = b.startup?.value ?? b.invested;
+  const offer = round(value * STARTUP_SALE_MULT);
+  const tax = round(Math.max(0, offer - b.invested) * PFU);
+  return { name: b.name, value, offer, tax, net: offer - tax, cashflow: b.cashflow, invested: b.invested };
+}
+
+function sellStartup(s: GameState, p: Player) {
+  const q = startupQuote(p) ?? fail('Vous n\'avez pas de start-up à vendre.');
+  p.businesses = p.businesses.filter((x) => x !== startupOf(p));
+  p.cash += q.net;
+  if (p.ring === 'large') p.largeIncome = round(p.largeIncome - q.cashflow);
+  log(s, `🚀 ${p.name} revend la start-up de son ami ${fmt(q.offer)} (5 fois sa valeur de ${fmt(q.value)}) : ${fmt(q.net)} nets après ${fmt(q.tax)} de flat tax, mais ${fmt(q.cashflow)} de dividendes mensuels en moins.`, p.id, 'good');
+  toast(s, 'Start-up vendue !', `${p.name} encaisse ${fmt(q.net)} nets.`, p.id);
+  bumpStat(p, 'Vente de la start-up', q.net - q.invested);
+}
+
+/** Chaque nouvelle année, la start-up grandit (valorisation et dividendes), sauf une année difficile sur six. */
+export function growStartups(s: GameState) {
+  for (const p of active(s)) {
+    const b = startupOf(p);
+    if (!b) continue;
+    const st = (b.startup ??= { value: b.invested, years: 0 });
+    st.years++;
+    const before = b.cashflow;
+    if (next(s) < 1 / 6) {
+      st.value = round(st.value * 0.85);
+      b.cashflow = round(b.cashflow * 0.9);
+      log(s, `📉 Année difficile pour la start-up de ${p.name} : elle vaut ${fmt(st.value)}, dividendes ${fmt(b.cashflow)} par mois.`, p.id, 'bad');
+    } else {
+      const g = 0.2 + next(s) * 0.2;
+      st.value = round(st.value * (1 + g));
+      b.cashflow = round(b.cashflow * (1 + g / 2));
+      log(s, `📈 La start-up de ${p.name} grandit (+${Math.round(g * 100)} %) : elle vaut ${fmt(st.value)}, dividendes ${fmt(b.cashflow)} par mois.`, p.id, 'good');
+    }
+    if (p.ring === 'large') p.largeIncome = round(p.largeIncome + b.cashflow - before);
+  }
 }
 
 function passDeal(s: GameState, p: Player) {
@@ -1032,7 +1149,7 @@ function drawMarket(s: GameState, p: Player) {
     }
     case 'dpe_law':
       for (const o of owners) for (const pr of o.properties) {
-        if (pr.dpe !== 'G' || pr.banned) continue;
+        if (pr.dpe !== 'G' || pr.banned || pr.works) continue;
         if (o.cash >= fx.cost) {
           o.cash -= fx.cost; pr.dpe = 'D'; pr.rent = round(pr.rent * 1.05);
           log(s, `${o.name} rénove « ${pr.name} » (${fmt(fx.cost)}) : DPE G → D, loyer +5 %.`, o.id);
@@ -1105,7 +1222,7 @@ export function marketEligible(s: GameState, p: Player, cardId: string): { id: s
 export function quoteSale(s: GameState, pr: Property, factor: number) {
   const offer = round(propertyValue(pr, s.economy.reIndex) * factor);
   const ira = round(Math.min(pr.loanBalance * 0.03, pr.loanBalance * pr.loanRate / 2));
-  const gain = offer - pr.price * (1 + NOTAIRE);
+  const gain = offer - pr.price * (1 + NOTAIRE) - (pr.worksCost ?? 0);
   const tax = round(Math.max(0, gain) * PV_IMMO);
   return { offer, ira, tax, net: round(offer - pr.loanBalance - ira - tax) };
 }
@@ -1202,7 +1319,8 @@ function applyEffects(s: GameState, p: Player, effects: Effect[]) {
       p.largeDice = 0;
       log(s, `🤝 ${p.name} fait un don de ${fmt(gift)} et choisira désormais 1, 2 ou 3 dés.`, p.id, 'good');
     } else if ('business' in ef) {
-      p.businesses.push({ id: `biz${s.seq}`, name: ef.business.name, invested: ef.business.invested, cashflow: ef.business.cashflow, ring: p.ring });
+      p.businesses.push({ id: `biz${s.seq}`, name: ef.business.name, invested: ef.business.invested, cashflow: ef.business.cashflow, ring: p.ring,
+        ...(ef.business.startup ? { startup: { value: ef.business.invested, years: 0 } } : {}) });
     }
   }
   coverShortfall(s, p);
@@ -1937,6 +2055,8 @@ function freeAction(s: GameState, p: Player, a: Action) {
       pr.insured = !pr.insured;
       return;
     }
+    case 'renovate':
+      return startWorks(s, p, a.propertyId);
     case 'offer_loan': {
       const to = playerById(s, a.to) ?? fail('Joueur inconnu.');
       if (to.id === p.id) fail('On ne se prête pas à soi-même.');
@@ -2043,6 +2163,14 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
         for (const h of p.holdings.slice()) {
           if (h.symbol !== 'SCPI' && s.economy.prices[h.symbol] >= h.avgPrice * 1.6) tryRun({ type: 'trade', symbol: h.symbol, qty: -h.qty });
         }
+        // Rénovation des passoires (E, F, G) quand la trésorerie le permet largement, dépassement compris.
+        if (p.ring === 'manege') {
+          for (const pr of p.properties) {
+            if (!canRenovate(pr) || !['E', 'F', 'G'].includes(pr.dpe)) continue;
+            const q = worksQuote(pr);
+            if (p.cash - q.cost - q.overrunMax >= 8000) tryRun({ type: 'renovate', propertyId: pr.id });
+          }
+        }
         // Grand Large à découvert : revendre l'immobilier plutôt que subir la vente forcée.
         if (p.ring === 'large' && p.cash < 0) {
           const props = p.properties.map((pr) => ({ pr, q: largeAssetQuote(s, p, 'property', pr.id)! })).filter((x) => x.q.price > 0)
@@ -2120,6 +2248,7 @@ function botDeal(s: GameState, p: Player, card: DealCard): Action | null {
     const b = card.business!;
     return p.cash - b.cost >= reserve && b.cashflow / b.cost >= 0.015 ? { type: 'buy' } : null;
   }
+  if (card.type === 'startup_sale') return startupQuote(p) ? { type: 'buy' } : null;
   const sym = card.stock!.symbol;
   const price = s.economy.prices[sym];
   if (card.type === 'scpi') {

@@ -16,7 +16,7 @@ export interface PropertySpec {
 export interface DealCard {
   id: string;
   size: 'small' | 'big';
-  type: 'property' | 'business' | 'stock' | 'scpi';
+  type: 'property' | 'business' | 'stock' | 'scpi' | 'startup_sale';
   title: string;
   text: string;
   property?: PropertySpec;
@@ -79,6 +79,9 @@ export const DEALS: DealCard[] = [
   S('s-crypto-moon', 'Le panier crypto s\'envole de 80 %', 'Euphorie générale sur les réseaux sociaux.', { symbol: 'CRYPTO', mult: 1.8 }, 'Un actif sans revenu ne vaut que ce qu\'un autre acceptera de payer.'),
   S('s-nova-ipo', 'Introduction en bourse : Novalis', 'La jeune pousse d\'IA Novalis entre en bourse. Vous êtes seul·e à pouvoir souscrire avant son premier mois de cotation : une chance sur deux que le cours s\'envole, une sur deux qu\'il s\'effondre.',
     { symbol: 'NOVA', ipo: true }, 'Une introduction en bourse est un pari : le prix d\'entrée est fixé par les vendeurs, pas par le marché.'),
+  { id: 's-startup-sale', size: 'small', type: 'startup_sale', title: 'Vente de la start-up de votre ami',
+    text: 'Un grand groupe veut racheter la start-up dans laquelle vous avez investi : il offre 5 fois sa valeur actuelle. Vendez-vous vos parts ?',
+    lesson: 'Revendre, c\'est encaisser tout de suite un gros capital, mais renoncer aux dividendes futurs. La plus-value est soumise à la flat tax de 30 %.', copies: 2 },
   { id: 's-scpi', size: 'small', type: 'scpi', title: 'Collecte ouverte : SCPI Pierre Rendement',
     text: 'Achetez des parts à 200 € : bureaux, commerces et entrepôts loués partout en Europe. Distribution ≈ 5 %/an.',
     stock: { symbol: 'SCPI' }, lesson: 'Immobilier sans gestion, accessible avec peu d\'argent. Mais les frais d\'entrée (10 %) se paient à la revente.', copies: 2 },
@@ -247,7 +250,7 @@ export type Effect =
   | { renegotiate: true }
   | { formation: true }
   | { largeDonate: true }
-  | { business: { name: string; invested: number; cashflow: number } };
+  | { business: { name: string; invested: number; cashflow: number; startup?: boolean } };
 
 export interface ChoiceOption { label: string; detail?: string; effects: Effect[] }
 export interface ChoiceCard { id: string; title: string; text: string; options: ChoiceOption[]; botPick?: number; lesson?: string }
@@ -262,7 +265,7 @@ export const VIE: ChoiceCard[] = [
     options: [{ label: 'Accepter', detail: '+4 mois de salaire, chômage 6 mois', effects: [{ cashSalaryMonths: 4 }, { unemployed: 6 }] },
       { label: 'Refuser', effects: [] }], botPick: 1 },
   { id: 'v-startup', title: 'La start-up d\'un ami', text: 'Il vous propose d\'entrer au capital pour 5 000 €. Une chance sur trois de devenir une belle entreprise.',
-    options: [{ label: 'Investir 5 000 €', effects: [{ cash: -5000 }, { gamble: { chance: 1 / 3, text: 'La start-up décolle : vous touchez 450 €/mois de dividendes !', win: [{ business: { name: 'Start-up de votre ami', invested: 5000, cashflow: 450 } }] } }] },
+    options: [{ label: 'Investir 5 000 €', effects: [{ cash: -5000 }, { gamble: { chance: 1 / 3, text: 'La start-up décolle : vous touchez 450 €/mois de dividendes, et elle grandira chaque année !', win: [{ business: { name: 'Start-up de votre ami', invested: 5000, cashflow: 450, startup: true } }] } }] },
       { label: 'Décliner', effects: [] }], botPick: 1, lesson: 'Dans le capital-risque, la plupart des paris échouent : n\'investissez que ce que vous pouvez perdre.' },
   { id: 'v-mutation', title: 'Mutation à Paris', text: 'Un poste à Paris : +15 % de salaire, mais un loyer plus cher de 450 €/mois.',
     options: [{ label: 'Accepter la mutation', effects: [{ salaryPct: 0.15 }, { housingRent: 450 }] }, { label: 'Rester', effects: [] }], botPick: 1 },

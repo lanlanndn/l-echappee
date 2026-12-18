@@ -93,7 +93,7 @@ export const stakePrice = (s: GameState, owner: Player, share: number) => round(
 export function sciPropertyQuote(s: GameState, p: Player, pr: Property, factor: number) {
   const offer = round(propertyValue(pr, s.economy.reIndex) * factor);
   const ira = round(Math.min(pr.loanBalance * 0.03, pr.loanBalance * pr.loanRate / 2));
-  const gain = offer - pr.price * (1 + NOTAIRE);
+  const gain = offer - pr.price * (1 + NOTAIRE) - (pr.worksCost ?? 0);
   const tax = round(Math.max(0, gain) * (p.sci?.regime === 'is' ? STRUCT_TAX.pvIs : STRUCT_TAX.pvIr));
   return { offer, ira, tax, net: round(offer - pr.loanBalance - ira - tax) };
 }
