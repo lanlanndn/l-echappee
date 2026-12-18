@@ -2,6 +2,7 @@
 // L'état est un objet JSON simple : il se sérialise tel quel pour le réseau et la sauvegarde.
 
 import type { BjGame, BjMove, RouletteBet } from './casino';
+import type { BonanzaSpin, DragonSpin, MegaSpin, Pot } from './machines';
 
 export type Ring = 'manege' | 'large';
 export type EcoPhase = 'expansion' | 'surchauffe' | 'recession' | 'reprise';
@@ -151,14 +152,20 @@ export interface Player {
 /** Résultat d'un coup au casino. */
 export interface CasinoResult {
   n: number; // numéro du coup (change à chaque partie jouée)
-  game: 'slots' | 'roulette' | 'blackjack';
-  bet: number; // total misé
+  game: CasinoGame;
+  bet: number; // total misé (achat du bonus compris)
   ret: number; // somme rendue, mise comprise (0 = tout perdu)
   reels?: string[]; // machine à sous
   num?: number; // roulette : numéro sorti
   on?: RouletteBet; // roulette : mise jouée
   bj?: BjGame; // black jack : la table à la fin du coup
+  dragon?: DragonSpin; // Dragon d'Or
+  bonanza?: BonanzaSpin; // Avalanche Sucrée
+  mega?: MegaSpin & { won?: number }; // Millionnaire d'Angers (won : montant du jackpot remporté)
 }
+
+/** Jeux du casino : la machine classique (« slots »), les trois machines vidéo, la roulette et le black jack. */
+export type CasinoGame = 'slots' | 'dragon' | 'bonanza' | 'mega' | 'roulette' | 'blackjack';
 
 export interface Economy {
   phase: EcoPhase;
@@ -269,7 +276,7 @@ export interface GameState {
   paused?: boolean; // partie mise en pause par l'hôte
   seq: number; // numéro de version de l'état
   toast: { id: number; title: string; text: string; who?: string } | null;
-  casino?: { rounds: number; wagered: number; returned: number; toInvestors: number }; // comptes du casino (dès le premier investisseur)
+  casino?: { rounds: number; wagered: number; returned: number; toInvestors: number; pots?: Record<Pot, number> }; // comptes du casino (dès le premier investisseur), jackpots partagés du Millionnaire
 }
 
 export type Action =
@@ -297,7 +304,7 @@ export type Action =
   | { type: 'repay'; debtId: string; amount: number }
   | { type: 'toggle_insurance' }
   | { type: 'toggle_gli'; propertyId: string }
-  | { type: 'casino'; game: 'slots' | 'roulette' | 'blackjack'; bet?: number; on?: RouletteBet; move?: BjMove } // jouer au casino (libre)
+  | { type: 'casino'; game: CasinoGame; bet?: number; on?: RouletteBet; move?: BjMove; buy?: boolean } // jouer au casino (libre) ; buy : achat du bonus de l'Avalanche Sucrée
   | { type: 'renovate'; propertyId: string } // lancer les travaux de rénovation énergétique
   | { type: 'offer_loan'; to: string; amount: number; annualRate: number; months: number }
   | { type: 'answer_offer'; offerId: string; accept: boolean }

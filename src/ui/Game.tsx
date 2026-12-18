@@ -9,6 +9,7 @@ import { ActionPanel } from './ActionPanel';
 import { Sheet, Market } from './Sheet';
 import { HoldingPanel } from './HoldingPanel';
 import { CasinoPanel } from './CasinoPanel';
+import { machineBusy } from './CasinoMachines';
 import { Players, Journal, Chat, EndScreen, Rules, RealLife, DreamPicker } from './Panels';
 import { useNow, useSession, rate } from './hooks';
 import { Glyph, PHASE_GLYPH } from './icons';
@@ -44,9 +45,13 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
 
   useEffect(() => {
     if (!s?.toast) return;
-    setToast(s.toast);
-    const t = setTimeout(() => setToast(null), 5500);
-    return () => clearTimeout(t);
+    const tt = s.toast;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const show = () => { setToast(tt); timers.push(setTimeout(() => setToast(null), 5500)); };
+    // Gain du joueur au casino : attendre la fin de l'animation de la machine, pour ne pas gâcher la surprise.
+    const wait = () => { if (machineBusy.on) timers.push(setTimeout(wait, 250)); else show(); };
+    if (tt.who === me) timers.push(setTimeout(wait, 200)); else show();
+    return () => timers.forEach(clearTimeout);
   }, [s?.toast?.id]);
 
   // Tutoriel proposé au début de chaque partie (une fois par partie et par appareil), passable à tout moment.
