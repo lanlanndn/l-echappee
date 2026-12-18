@@ -83,7 +83,7 @@ export const DEALS: DealCard[] = [
     text: 'Un grand groupe veut racheter la start-up dans laquelle vous avez investi : il offre 5 fois sa valeur actuelle. Vendez-vous vos parts ?',
     lesson: 'Revendre, c\'est encaisser tout de suite un gros capital, mais renoncer aux dividendes futurs. La plus-value est soumise à la flat tax de 30 %.', copies: 2 },
   { id: 's-casino', size: 'small', type: 'casino', title: 'Des parts dans le futur casino d\'Angers',
-    text: 'Un groupe construit un casino au bord de la Maine et cherche des associés. Pour 10 000 €, vous touchez 7 % de chaque mise perdue par les joueurs : machine à sous, black jack et roulette.',
+    text: 'Un groupe construit un casino au bord de la Maine et cherche des associés. Pour 10 000 €, vous touchez 10 % de chaque mise perdue par les joueurs : machine à sous, black jack et roulette.',
     lesson: 'Au casino, les règles donnent toujours un petit avantage à la maison : sur des milliers de parties, c\'est elle qui gagne. Mieux vaut être actionnaire que joueur.', copies: 3 },
   { id: 's-scpi', size: 'small', type: 'scpi', title: 'Collecte ouverte : SCPI Pierre Rendement',
     text: 'Achetez des parts à 200 € : bureaux, commerces et entrepôts loués partout en Europe. Distribution ≈ 5 %/an.',

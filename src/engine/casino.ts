@@ -9,7 +9,7 @@
 //    Redistribution de 96 % exactement, quelle que soit la stratégie.
 
 export const CASINO_COST = 10_000; // prix d'une part du casino (carte petite affaire)
-export const CASINO_SHARE = 0.07; // part de chaque mise perdue reversée à chaque investisseur
+export const CASINO_SHARE = 0.1; // part de chaque mise perdue reversée à chaque investisseur
 export const BET_MIN = 10;
 export const BET_MAX = 10_000;
 

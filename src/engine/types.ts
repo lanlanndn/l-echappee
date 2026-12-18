@@ -140,7 +140,7 @@ export interface Player {
   sci?: Sci; // Grand Large : SCI (immobilier)
   sciStakes?: SciStake[]; // Grand Large : parts dans les SCI d'autres joueurs
   largeSmall?: { uid: string; id: string; name: string; cost: number; cashflow: number; icon: string }[]; // petites affaires du Grand Large
-  casino?: { paid: number; earned: number; since: number }; // parts du casino : 7 % de chaque mise perdue au casino
+  casino?: { paid: number; earned: number; since: number }; // parts du casino : 10 % de chaque mise perdue au casino
   bj?: BjGame; // main de black jack en cours
   mines?: MinesGame; // partie de démineur en cours
   casinoLast?: CasinoResult; // dernier coup joué au casino (pour l'affichage)
