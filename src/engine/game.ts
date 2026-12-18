@@ -10,6 +10,7 @@ import type { LargeBusiness, LargeDreamCell } from './data/board';
 import { DEALS, MARKET, IMPREVUS, VIE, dealById, marketById, imprevuById, choiceById } from './data/cards';
 import type { DealCard, Effect } from './data/cards';
 import { instrument } from './data/instruments';
+import { WORKS, canRenovate, worksQuote, rollDpe } from './renovation';
 import {
   STRUCT_TAX, SCI_MAX_OPEN, SCI_STEPS, investable, valueFactor, proRatio, newHolding, newSci, propFlow, companyFlow, hasHoldingAssets,
   sciGross, sciOutside, stakePrice, sciPropertyQuote, payPlan, drawRate, structNet,
@@ -270,7 +271,7 @@ function admin(s: GameState, actorId: string, a: Extract<Action, { type: 'admin'
   fail('Commande inconnue.');
 }
 
-const FREE = new Set(['trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'offer_loan', 'answer_offer', 'large_sell',
+const FREE = new Set(['trade', 'livret', 'borrow', 'repay', 'toggle_insurance', 'toggle_gli', 'renovate', 'offer_loan', 'answer_offer', 'large_sell',
   'holding_mix', 'struct_cash', 'sci_config', 'sci_repay', 'sci_buy']);
 const isFreeAction = (a: Action) => FREE.has(a.type);
 
@@ -518,6 +519,7 @@ function payday(s: GameState, p: Player) {
         }
       }
     }
+    for (let m = 0; m < M; m++) tickWorks(s, p);
     if (h) h.cash = round(h.cash);
     if (p.sci) p.sci.cash = round(p.sci.cash);
     // La holding ne couvre pas son prêt : le joueur complète en compte courant.
@@ -578,9 +580,68 @@ function monthlyTick(s: GameState, p: Player) {
     }
     if (pr.vacantMonths > 0) pr.vacantMonths--;
   }
+  tickWorks(s, p);
   if (p.unemployedTurns > 0) {
     p.unemployedTurns--;
     if (p.unemployedTurns === 0) log(s, `${p.name} retrouve un emploi.`, p.id, 'good');
+  }
+}
+
+// ---------------------------------------------------------------- travaux de rénovation
+
+/** Lance le chantier : payé d'avance, une seule fois par bien. Sur le Manège, le logement est vide pendant les travaux. */
+function startWorks(s: GameState, p: Player, propertyId: string) {
+  const pr = p.properties.find((x) => x.id === propertyId) ?? fail('Bien inconnu.');
+  if (pr.works) fail('Les travaux sont déjà en cours.');
+  if (pr.renovated) fail('Ce bien a déjà eu son chantier de rénovation : on ne rénove qu\'une fois.');
+  if (!canRenovate(pr)) fail(pr.dpe === 'A' ? 'Ce bien est déjà classé A.' : 'Ce bien n\'a pas de DPE : pas de rénovation énergétique possible.');
+  const q = worksQuote(pr);
+  if (p.ring === 'large') payInvest(s, p, q.cost);
+  else {
+    if (q.cost > p.cash) fail(`Il faut ${fmt(q.cost)} d'avance : votre trésorerie est de ${fmt(Math.max(0, p.cash))}.`);
+    p.cash -= q.cost;
+    pr.vacantMonths = Math.max(pr.vacantMonths, q.months);
+  }
+  pr.works = { cost: q.cost, left: q.months };
+  pr.renovated = true;
+  log(s, `🏗️ ${p.name} lance la rénovation énergétique de « ${pr.name} » (DPE ${pr.dpe}) : ${fmt(q.cost)} payés d'avance, ${q.months} mois de chantier.`, p.id);
+}
+
+/** Un mois de chantier : à la fin, faillite de l'artisan (rare), dépassement du devis (une fois sur trois) et nouveau DPE. */
+export function tickWorks(s: GameState, p: Player) {
+  for (const pr of p.properties) {
+    const w = pr.works;
+    if (!w) continue;
+    if (--w.left > 0) continue;
+    pr.works = undefined;
+    if (next(s) < WORKS.bankrupt) {
+      const refund = round(w.cost * WORKS.refund);
+      p.cash += refund;
+      pr.vacantMonths = 0;
+      log(s, `💥 L'artisan chargé de « ${pr.name} » fait faillite : chantier annulé, ${fmt(refund)} remboursés sur ${fmt(w.cost)}. Le DPE reste ${pr.dpe}.`, p.id, 'bad');
+      toast(s, 'Artisan en faillite', `Les travaux de ${p.name} sont annulés : la moitié seulement est remboursée.`, p.id);
+      bumpStat(p, `Artisan en faillite (${pr.name})`, refund - w.cost);
+      pr.worksCost = (pr.worksCost ?? 0) + w.cost - refund;
+      continue;
+    }
+    let extra = 0;
+    if (next(s) < WORKS.overrun) {
+      extra = round((w.cost * (WORKS.overrunMin + next(s) * (WORKS.overrunMax - WORKS.overrunMin))) / 100) * 100;
+      if (p.ring === 'large') largeCharge(s, p, extra, 'Dépassement du devis');
+      else p.cash -= extra;
+    }
+    const from = pr.dpe;
+    const r = rollDpe(from, next(s));
+    const oldFlow = propFlow(pr);
+    pr.dpe = r.dpe;
+    pr.uplift = (pr.uplift ?? 1) * (1 + WORKS.valuePerClass * r.gain);
+    pr.rent = round(pr.rent * (1 + WORKS.rentPerClass * r.gain));
+    pr.banned = false;
+    pr.worksCost = (pr.worksCost ?? 0) + w.cost + extra;
+    if (p.ring === 'large') sciFlowChanged(s, p, propFlow(pr) - oldFlow);
+    const gainTxt = `+${Math.round(WORKS.valuePerClass * r.gain * 100)} % de valeur, loyer ${fmt(pr.rent)}`;
+    log(s, `✅ Travaux terminés à « ${pr.name} » : DPE ${from} → ${r.dpe} (${gainTxt})${extra ? `. Dépassement du devis : ${fmt(extra)}` : ''}.`, p.id, extra ? 'info' : 'good');
+    toast(s, `DPE ${from} → ${r.dpe}`, `${p.name} a rénové « ${pr.name} » : ${gainTxt}${extra ? `, mais ${fmt(extra)} de dépassement` : ''}.`, p.id);
   }
 }
 
@@ -1032,7 +1093,7 @@ function drawMarket(s: GameState, p: Player) {
     }
     case 'dpe_law':
       for (const o of owners) for (const pr of o.properties) {
-        if (pr.dpe !== 'G' || pr.banned) continue;
+        if (pr.dpe !== 'G' || pr.banned || pr.works) continue;
         if (o.cash >= fx.cost) {
           o.cash -= fx.cost; pr.dpe = 'D'; pr.rent = round(pr.rent * 1.05);
           log(s, `${o.name} rénove « ${pr.name} » (${fmt(fx.cost)}) : DPE G → D, loyer +5 %.`, o.id);
@@ -1105,7 +1166,7 @@ export function marketEligible(s: GameState, p: Player, cardId: string): { id: s
 export function quoteSale(s: GameState, pr: Property, factor: number) {
   const offer = round(propertyValue(pr, s.economy.reIndex) * factor);
   const ira = round(Math.min(pr.loanBalance * 0.03, pr.loanBalance * pr.loanRate / 2));
-  const gain = offer - pr.price * (1 + NOTAIRE);
+  const gain = offer - pr.price * (1 + NOTAIRE) - (pr.worksCost ?? 0);
   const tax = round(Math.max(0, gain) * PV_IMMO);
   return { offer, ira, tax, net: round(offer - pr.loanBalance - ira - tax) };
 }
@@ -1937,6 +1998,8 @@ function freeAction(s: GameState, p: Player, a: Action) {
       pr.insured = !pr.insured;
       return;
     }
+    case 'renovate':
+      return startWorks(s, p, a.propertyId);
     case 'offer_loan': {
       const to = playerById(s, a.to) ?? fail('Joueur inconnu.');
       if (to.id === p.id) fail('On ne se prête pas à soi-même.');
@@ -2042,6 +2105,14 @@ export function autoPlay(s: GameState, pid: string, smart: boolean) {
         if (rev && p.cash > rev.balance + 1500) tryRun({ type: 'repay', debtId: rev.id, amount: rev.balance });
         for (const h of p.holdings.slice()) {
           if (h.symbol !== 'SCPI' && s.economy.prices[h.symbol] >= h.avgPrice * 1.6) tryRun({ type: 'trade', symbol: h.symbol, qty: -h.qty });
+        }
+        // Rénovation des passoires (E, F, G) quand la trésorerie le permet largement, dépassement compris.
+        if (p.ring === 'manege') {
+          for (const pr of p.properties) {
+            if (!canRenovate(pr) || !['E', 'F', 'G'].includes(pr.dpe)) continue;
+            const q = worksQuote(pr);
+            if (p.cash - q.cost - q.overrunMax >= 8000) tryRun({ type: 'renovate', propertyId: pr.id });
+          }
         }
         // Grand Large à découvert : revendre l'immobilier plutôt que subir la vente forcée.
         if (p.ring === 'large' && p.cash < 0) {

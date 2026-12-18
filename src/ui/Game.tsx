@@ -123,7 +123,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   const offers = s.offers.filter((o) => o.to === me).length;
   const titles: Record<View, string> = {
     plateau: 'Plateau', fiche: viewing && viewing !== me ? `Fiche de ${viewP?.name}` : 'Ma fiche',
-    bourse: 'Bourse', holding: 'Holding et SCI', joueurs: 'Joueurs', journal: 'Journal', chat: 'Chat', carte: 'Qui possède Angers ?',
+    bourse: 'Bourse', holding: 'Holding et SCI', joueurs: 'Joueurs', journal: 'Journal', chat: 'Chat', carte: 'Angers : les biens et les travaux',
   };
 
   return (
@@ -218,7 +218,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
                   {view === 'holding' && <HoldingPanel s={s} p={meP} act={act} />}
                   {view === 'joueurs' && <Players s={s} me={me} act={act} onView={viewPlayer} />}
                   {view === 'journal' && <Journal s={s} />}
-                  {view === 'carte' && <AngersPanel s={s} />}
+                  {view === 'carte' && <AngersPanel s={s} me={me} act={act} />}
                   {view === 'chat' && <Chat msgs={session.chat} me={me} send={(t) => session.sendChat(t)} />}
                 </div>
               </section>

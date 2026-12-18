@@ -478,6 +478,27 @@ button.pill.paused { cursor: pointer; }
 .angers-bar > span { display: block; height: 100%; border-radius: 5px; }
 .angers-list { grid-column: 2 / -1; }
 .angers-panel { padding-bottom: 72px; }
+.prop-list { list-style: none; margin: 2px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.prop-row { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.88rem; }
+.prop-status { display: block; padding-left: 30px; }
+.prop-fig { white-space: nowrap; }
+@media (max-width: 520px) { .prop-row { flex-wrap: wrap; } .prop-fig { order: 3; width: 100%; padding-left: 30px; } }
+.dpe { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; font-weight: 700; font-size: 0.78rem; color: #fff; }
+.dpe-A { background: #008a44; } .dpe-B { background: #3ea33a; } .dpe-C { background: #a3c02a; color: #1f1d1a; }
+.dpe-D { background: #f0d400; color: #1f1d1a; } .dpe-E { background: #f0a400; color: #1f1d1a; } .dpe-F { background: #e5641e; } .dpe-G { background: #d2232a; }
+.dpe-na { background: var(--surface-2); color: var(--ink-3); }
+.works { margin-top: 8px; gap: 8px; }
+.works p { margin: 0; }
+.works-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+.works-figs > div { display: flex; flex-direction: column; background: var(--surface-2); border-radius: 10px; padding: 6px 10px; }
+.works-figs span { font-size: 0.75rem; color: var(--ink-2); }
+.works-odds { display: flex; flex-direction: column; gap: 6px; }
+.works-odd { display: grid; grid-template-columns: 22px 1fr 3.2em; align-items: center; gap: 2px 8px; }
+.works-odd > .small { grid-column: 2 / -1; }
+.works-odd b { text-align: right; }
+.works-bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.works-bar > span { display: block; height: 100%; background: var(--ink-3); border-radius: 4px; }
+.works-odd.likely .works-bar > span { background: var(--accent); }
 .avatar.free { background: #fff; border: 1px solid #cfc6b4; box-shadow: none; }
 @media (min-width: 901px) { .v-carte .drawer { width: min(760px, 100vw); } }
 

@@ -35,6 +35,10 @@ export interface Property {
   vacantMonths: number; // mois restants sans loyer
   banned: boolean; // passoire interdite à la location
   share: number; // 1 = 100 % (co-investissement futur)
+  works?: { cost: number; left: number }; // chantier de rénovation en cours : coût payé, mois restants
+  renovated?: boolean; // un seul chantier par bien (même annulé)
+  uplift?: number; // gain de valeur dû aux travaux (1,16 = +16 %)
+  worksCost?: number; // travaux payés, déduits de la plus-value à la revente
 }
 
 export interface Holding {
@@ -274,6 +278,7 @@ export type Action =
   | { type: 'repay'; debtId: string; amount: number }
   | { type: 'toggle_insurance' }
   | { type: 'toggle_gli'; propertyId: string }
+  | { type: 'renovate'; propertyId: string } // lancer les travaux de rénovation énergétique
   | { type: 'offer_loan'; to: string; amount: number; annualRate: number; months: number }
   | { type: 'answer_offer'; offerId: string; accept: boolean }
   | { type: 'end_turn' }

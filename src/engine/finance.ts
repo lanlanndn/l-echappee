@@ -70,7 +70,7 @@ export function propertyFlow(p: Property): number {
 }
 
 export function propertyValue(p: Property, reIndex: number): number {
-  return p.price * (reIndex / p.purchaseIndex);
+  return p.price * (reIndex / p.purchaseIndex) * (p.uplift ?? 1);
 }
 
 export interface Line {
@@ -140,7 +140,7 @@ export function computeSheet(p: Player, s: GameState): Sheet {
     realEstate += flow;
     grossRents += propertyRent(pr);
     if (pr.regime !== 'lmnp') taxableFoncier += propertyRent(pr) * 0.7;
-    incomes.push({ label: `🏠 ${pr.name}${pr.banned ? ' (interdit à la location)' : pr.vacantMonths > 0 ? ' (vacant)' : ''}`, amount: flow,
+    incomes.push({ label: `🏠 ${pr.name}${pr.works ? ' (travaux en cours)' : pr.banned ? ' (interdit à la location)' : pr.vacantMonths > 0 ? ' (vacant)' : ''}`, amount: flow,
       help: `Loyer ${round(propertyRent(pr))} € − charges ${pr.charges} € − crédit ${round(pr.loanPayment)} €${pr.insured ? ' − GLI' : ''}. Régime : ${pr.regime === 'lmnp' ? 'meublé (LMNP), loyers quasi non imposés grâce à l\'amortissement' : 'location nue, 70 % des loyers imposés (micro-foncier)'}.` });
   }
   taxableFoncier += scpi * 0.7;

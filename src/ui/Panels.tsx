@@ -195,6 +195,7 @@ export function Rules({ onClose }: { onClose: () => void }) {
           <li>Un minuteur fait passer automatiquement les décisions facultatives si un joueur s'absente.</li>
           <li>Un joueur qui arrive en cours de partie reprend la place d'un robot, avec sa fiche et ses biens.</li>
           <li><b>Carte d'Angers</b> : les biens et les commerces de quartier sont situés dans le centre d'Angers. Sur la maquette 3D, un bâtiment libre est blanc ; acheté, il prend la couleur de son propriétaire. Cliquez sur la carte (ou sur la vignette « Angers 3D » sur téléphone) pour voir qui possède quoi.</li>
+          <li><b>Travaux de rénovation</b> : dans l'onglet de la carte, chaque logement que vous possédez a un bouton « Travaux ». Le devis (audit énergétique plus un prix au m² selon le DPE de départ) se paie d'avance, et le logement reste vide pendant le chantier (3 mois, 6 pour un immeuble, une maison ou des gîtes). À la fin, le DPE gagne une à quatre classes au hasard, le plus souvent deux ou trois : chaque classe gagnée ajoute 8 % à la valeur du bien et 6 % au loyer, et une passoire G redevient louable. Une fois sur trois, le devis dérape de 15 à 40 %. Plus rarement (6 %), l'artisan fait faillite : chantier annulé, la moitié seulement est remboursée. Un seul chantier par bien.</li>
         </ul>
         <h3>Ce qui change de la vraie vie… et ce qui n'en change pas</h3>
         <ul>
