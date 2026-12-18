@@ -16,6 +16,7 @@ import {
   bjDeal, bjAdvance, bjHit, bjStand, bjDouble, bjSplit, bjSettle, bjBotMove, canDouble, canSplit,
 } from './casino';
 import type { RouletteBet } from './casino';
+import { spinDragon, spinBonanza, spinMega, cents, BZ_BUY, POTS, POT_SEED, POT_RATE, POT_LABEL, type Pot } from './machines';
 import {
   STRUCT_TAX, SCI_MAX_OPEN, SCI_STEPS, investable, valueFactor, proRatio, newHolding, newSci, propFlow, companyFlow, hasHoldingAssets,
   sciGross, sciOutside, stakePrice, sciPropertyQuote, payPlan, drawRate, structNet,
@@ -1088,10 +1089,19 @@ function checkBet(p: Player, bet: number | undefined): number {
   return bet!;
 }
 
-const casinoName = { slots: 'à la machine à sous', roulette: 'à la roulette', blackjack: 'au black jack' } as const;
+const casinoName = {
+  slots: 'à la machine à sous', dragon: 'au Dragon d\'Or', bonanza: 'à l\'Avalanche Sucrée', mega: 'au Millionnaire d\'Angers', roulette: 'à la roulette', blackjack: 'au black jack',
+} as const;
+
+/** Jackpots partagés du Millionnaire d'Angers (créés à leur montant de départ). */
+export function casinoPots(s: GameState): Record<Pot, number> {
+  const c = (s.casino ??= { rounds: 0, wagered: 0, returned: 0, toInvestors: 0 });
+  return (c.pots ??= { ...POT_SEED });
+}
 
 /** Fin d'un coup : comptes du casino, 7 % des mises perdues à chaque investisseur, journal pour les gros coups. */
 function settleCasino(s: GameState, p: Player, game: keyof typeof casinoName, stake: number, ret: number, lost: number, extra: Partial<NonNullable<Player['casinoLast']>>) {
+  ret = cents(ret);
   p.cash += ret;
   const c = (s.casino ??= { rounds: 0, wagered: 0, returned: 0, toInvestors: 0 });
   c.rounds++;
@@ -1109,7 +1119,8 @@ function settleCasino(s: GameState, p: Player, game: keyof typeof casinoName, st
   const net = ret - stake;
   if (net >= 2000) {
     log(s, `🎰 ${p.name} gagne ${fmt(net)} ${casinoName[game]} (mise ${fmt(stake)}).`, p.id, 'good');
-    if (net >= 10000) toast(s, 'Jackpot au casino !', `${p.name} gagne ${fmt(net)} ${casinoName[game]}.`, p.id);
+    const announced = extra.dragon?.hold?.grand || extra.mega?.wheel?.pot === 'major' || extra.mega?.wheel?.pot === 'mega'; // déjà annoncé par la machine
+    if (net >= 10000 && !announced) toast(s, 'Jackpot au casino !', `${p.name} gagne ${fmt(net)} ${casinoName[game]}.`, p.id);
   } else if (net <= -2000) log(s, `🎰 ${p.name} perd ${fmt(-net)} ${casinoName[game]}.`, p.id, 'bad');
   if (net !== 0) bumpStat(p, `Casino (${casinoName[game]})`, net);
 }
@@ -1123,6 +1134,43 @@ function playCasino(s: GameState, p: Player, a: Extract<Action, { type: 'casino'
     const r = spinSlots(rand);
     const ret = bet * r.mult;
     return settleCasino(s, p, 'slots', bet, ret, ret === 0 ? bet : 0, { reels: r.reels });
+  }
+  if (a.game === 'dragon') {
+    const bet = checkBet(p, a.bet);
+    p.cash -= bet;
+    const d = spinDragon(rand);
+    const ret = bet * d.mult;
+    if (d.hold?.grand) {
+      log(s, `🐉 GRAND JACKPOT ! ${p.name} remplit l'écran du Dragon d'Or : ${fmt(cents(ret))}.`, p.id, 'good');
+      toast(s, '🐉 GRAND JACKPOT !', `${p.name} remplit l'écran du Dragon d'Or et gagne ${fmt(cents(ret))}.`, p.id);
+    }
+    return settleCasino(s, p, 'dragon', bet, ret, Math.max(0, bet - ret), { dragon: d });
+  }
+  if (a.game === 'bonanza') {
+    const bet = checkBet(p, a.bet);
+    const stake = a.buy ? bet * BZ_BUY : bet;
+    if (p.cash < stake) fail(`L'achat du bonus coûte ${fmt(stake)} (${BZ_BUY} fois la mise).`);
+    p.cash -= stake;
+    const b = spinBonanza(rand, !!a.buy);
+    const ret = bet * b.mult;
+    return settleCasino(s, p, 'bonanza', stake, ret, Math.max(0, stake - ret), { bonanza: b });
+  }
+  if (a.game === 'mega') {
+    const bet = checkBet(p, a.bet);
+    p.cash -= bet;
+    const pots = casinoPots(s);
+    for (const k of POTS) pots[k] = cents(pots[k] + bet * POT_RATE[k]);
+    const m = spinMega(rand, bet);
+    let won = 0;
+    if (m.wheel) {
+      const k = m.wheel.pot;
+      won = pots[k];
+      pots[k] = POT_SEED[k];
+      log(s, `🦁 ${p.name} décroche le jackpot ${POT_LABEL[k]} du Millionnaire d'Angers : ${fmt(won)} !`, p.id, 'good');
+      if (k === 'major' || k === 'mega') toast(s, `🦁 Jackpot ${POT_LABEL[k]} !`, `${p.name} remporte ${fmt(won)} au Millionnaire d'Angers.`, p.id);
+    }
+    const ret = bet * m.ways + won;
+    return settleCasino(s, p, 'mega', bet, ret, Math.max(0, bet - ret), { mega: { ...m, won: won || undefined } });
   }
   if (a.game === 'roulette') {
     if (!validRouletteBet(a.on)) fail('Choisissez sur quoi miser.');
@@ -1170,7 +1218,7 @@ function botCasino(s: GameState, p: Player, tryRun: (a: Action) => boolean) {
   if (!casinoOpen(s) || p.cash < 3000 || next(s) > 0.25) return;
   const bet = Math.max(BET_MIN, Math.min(BET_MAX, Math.round((p.cash * (0.005 + next(s) * 0.01)) / 10) * 10));
   const r = next(s);
-  if (r < 0.35) { tryRun({ type: 'casino', game: 'slots', bet }); return; }
+  if (r < 0.35) { tryRun({ type: 'casino', game: (['slots', 'dragon', 'bonanza', 'mega'] as const)[Math.floor(next(s) * 4)], bet }); return; }
   if (r < 0.7) {
     const on: RouletteBet = next(s) < 0.8 ? { kind: next(s) < 0.5 ? 'red' : 'black' } : { kind: 'number', n: Math.floor(next(s) * 37) };
     tryRun({ type: 'casino', game: 'roulette', bet, on });
