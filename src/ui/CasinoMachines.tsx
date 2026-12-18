@@ -1,13 +1,16 @@
-// Machines à sous vidéo du casino : Dragon d'Or (Hold & Spin), Avalanche Sucrée (cascades) et Millionnaire d'Angers
-// (jackpots progressifs partagés). Le moteur résout chaque lancer d'un coup ; ici, on le rejoue étape par étape.
+// Machines à sous du casino : Dragon d'Or (40 lignes, Hold & Spin), Avalanche Sucrée (cascades), Millionnaire d'Angers
+// (rouleaux de hauteur variable, jeu des pièces et jackpots progressifs partagés) et le démineur.
+// Le moteur résout chaque lancer d'un coup ; ici, on le rejoue étape par étape.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { CasinoResult, GameState, Player } from '../engine/types';
+import type { Action, CasinoResult, GameState, Player } from '../engine/types';
 import { fmt } from '../engine/finance';
+import { MINES_CELLS, MINES_MIN, MINES_MAX, MINES_RTP, MINES_CAP, minesMult } from '../engine/casino';
 import {
-  DRAGON_SYMS, DRAGON_TABLE, DRAGON_ORBS, DRAGON_JACKPOT, DRAGON_GRAND, DRAGON_TRIGGER, DRAGON_RESPINS, dragonFrames, dragonLeft, waysCells, waysPay,
+  DRAGON_SYMS, DRAGON_TABLE, DRAGON_JACKPOT, DRAGON_GRAND, DRAGON_TRIGGER, DRAGON_RESPINS, DRAGON_LINES, DRAGON_CELLS, DRAGON_DRAGON,
+  dragonFrames, dragonLeft, dragonLines, lineCells, holdTotal,
   BZ_SYMS, BZ_SCATTER, BZ_TABLE, BZ_SCATTER_PAY, BZ_FREE, BZ_RETRIGGER, BZ_BUY, BZ_CAP, BZ_BOMBS, bonanzaWins, isBomb, bombValue, scatters,
-  MEGA_SYMS, MEGA_TABLE, POTS, POT_LABEL, POT_SEED, POT_ODDS, WHEEL, megaWheelChance, type Pot,
+  MEGA_SYMS, MEGA_TABLE, MEGA_MAX_WAYS, MW_MAX, POTS, POT_LABEL, POT_SEED, POT_ODDS, COINS, megaBonusChance, megaCells, megaPay, megaWays, coinWinner, type Pot,
 } from '../engine/machines';
 
 const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
@@ -60,11 +63,13 @@ function useReportPlaying(playing: boolean, setPlaying: (b: boolean) => void) {
 
 // ---------------------------------------------------------------- Dragon d'Or
 
+const ORB_CLASS: Record<string, string> = { BRONZE: 'bronze', ARGENT: 'silver', OR: 'gold' };
 const orbLabel = (v: number, bet: number) => DRAGON_JACKPOT[v] ?? short(v * bet);
+const DRAGON_DEMO = [0, 3, 5, 1, 0, 4, 2, 6, 0, 5, 4, 1, 3, 0, 5, 2, 6, 1, 0, 4];
 
 export function Dragon({ p, bet, disabled, play, setPlaying }: MachineProps) {
   const last = p?.casinoLast?.game === 'dragon' ? p.casinoLast : undefined;
-  const d = last?.dragon;
+  const d = last?.dragon?.grid.length === DRAGON_CELLS ? last.dragon : undefined; // les coups de l'ancienne machine (5 × 3) ne s'affichent pas
   const frames = d ? dragonFrames(d) : [];
   const lefts = d ? dragonLeft(d) : [];
   const durations = d ? [900, ...(d.hold ? [1600, ...d.hold.steps.map(() => 800), 900] : [])] : [];
@@ -75,23 +80,25 @@ export function Dragon({ p, bet, disabled, play, setPlaying }: MachineProps) {
   const fi = Math.max(0, Math.min(step - 1, frames.length - 1));
   const orbs = inHold ? frames[fi] : d?.orbs ?? [];
   const lb = last?.bet ?? bet;
-  const hl = d && !inHold ? waysCells(d.grid, waysPay(d.grid, DRAGON_TABLE).wins) : new Set<number>();
+  const lines = d ? dragonLines(d.grid) : undefined;
+  const hl = lines && !inHold ? lineCells(lines.wins) : new Set<number>();
   const fresh = new Set(inHold && step >= 2 && d!.hold!.steps[step - 2] ? d!.hold!.steps[step - 2].map(([i]) => i) : []);
-  const shown = !last ? 0 : !playing ? last.ret : inHold ? lb * (d!.ways + orbs.reduce((a, v) => a + v, 0)) : step >= 1 ? lb * d!.ways : 0;
-  const grid = d?.grid ?? [0, 3, 5, 1, 0, 4, 2, 0, 5, 4, 1, 3, 0, 5, 2];
+  const shown = !d || !last ? 0 : !playing ? last.ret : inHold ? lb * (d.ways + holdTotal(orbs).total) : step >= 1 ? lb * d.ways : 0;
+  const grid = d?.grid ?? DRAGON_DEMO;
   return (
     <div class="card col casino-game">
       <div class={`cabinet dragon ${spinning ? 'spinning' : ''} ${inHold ? 'hold' : ''}`}>
         <div class="cab-top">
           {inHold ? <span class="hold-count" aria-live="polite">Relances : {'●'.repeat(Math.min(lefts[fi] ?? 0, DRAGON_RESPINS))}{'○'.repeat(DRAGON_RESPINS - Math.min(lefts[fi] ?? 0, DRAGON_RESPINS))}</span>
-            : <span>🐉 Dragon d'Or · 243 combinaisons</span>}
+            : <span>🐉 Dragon d'Or · {DRAGON_LINES.length} lignes{lines && !playing && lines.wins.length ? ` · ${lines.wins.length} ligne${lines.wins.length > 1 ? 's' : ''} gagnante${lines.wins.length > 1 ? 's' : ''}` : ''}</span>}
           <span class="cab-jp">GRAND {short(DRAGON_GRAND * lb)}</span>
         </div>
-        <div class="vgrid g5x3" aria-label={spinning ? 'Les rouleaux tournent' : 'Grille du Dragon d\'Or'}>
+        <div class="vgrid g5x4" aria-label={spinning ? 'Les rouleaux tournent' : 'Grille du Dragon d\'Or'}>
           {grid.map((sym, i) => {
             const v = orbs[i] ?? 0;
-            if (spinning) return <span class="vcell" style={{ animationDelay: `${(i % 5) * 60}ms` }}>{DRAGON_SYMS[(i * 7 + 3) % 6]}</span>;
-            if (v > 0) return <span class={`vcell orb ${DRAGON_JACKPOT[v] ? 'jp' : ''} ${fresh.has(i) ? 'pop' : ''}`}><span class="orb-fire">🔥</span><b>{orbLabel(v, lb)}</b></span>;
+            if (spinning) return <span class="vcell" style={{ animationDelay: `${Math.floor(i / 4) * 60}ms` }}>{DRAGON_SYMS[(i * 3 + 1) % DRAGON_SYMS.length]}</span>;
+            if (v === DRAGON_DRAGON) return <span class={`vcell doubler ${fresh.has(i) ? 'pop' : ''}`}><span>🐉</span><b>×2 colonne</b></span>;
+            if (v > 0) { const jp = DRAGON_JACKPOT[v]; return <span class={`vcell orb ${jp ? `jp ${ORB_CLASS[jp]}` : ''} ${fresh.has(i) ? 'pop' : ''}`}><span class="orb-fire">🔥</span><b>{orbLabel(v, lb)}</b></span>; }
             if (inHold) return <span class="vcell empty" />;
             return <span class={`vcell ${hl.has(i) ? 'hit' : ''}`}>{DRAGON_SYMS[sym] ?? '🐉'}</span>;
           })}
@@ -99,17 +106,17 @@ export function Dragon({ p, bet, disabled, play, setPlaying }: MachineProps) {
         {inHold && step === 1 && <div class="cab-banner">🔥 HOLD & SPIN 🔥</div>}
         {d?.hold?.grand && !playing && <div class="cab-banner gold">GRAND JACKPOT</div>}
       </div>
-      {last && !spinning && <WinMeter r={last} shown={shown} playing={playing} />}
+      {last && d && !spinning && <WinMeter r={last} shown={shown} playing={playing} />}
       <Controls playing={playing} skip={skip}><button class="primary big" disabled={disabled || playing} onClick={() => play()}>Lancer · {fmt(bet)}</button></Controls>
       <details class="small">
         <summary>Règles et table des gains</summary>
-        <p class="tiny">5 rouleaux de 3 symboles, 243 combinaisons : un symbole paie s'il apparaît sur au moins 3 rouleaux consécutifs en partant de la gauche, n'importe où sur chaque rouleau. Gain multiplié par le nombre de combinaisons.</p>
+        <p class="tiny">5 rouleaux de 4 symboles et <b>{DRAGON_LINES.length} lignes fixes</b>, toutes jouées à chaque lancer. Une ligne paie quand le symbole de sa première case se répète sur au moins 3 rouleaux consécutifs en partant de la gauche. Gains par ligne (ils s'additionnent) :</p>
         <table class="paytable"><tbody>
           <tr><td /><td>×3</td><td>×4</td><td>×5</td></tr>
           {DRAGON_TABLE.map((t, i) => <tr><td>{DRAGON_SYMS[i]}</td>{t.map((m) => <td>{fmt(m * bet)}</td>)}</tr>)}
         </tbody></table>
-        <p class="tiny"><b>Boules de feu 🔥</b> : chacune porte un montant (de {fmt(bet)} à {fmt(15 * bet)}) ou un jackpot : MINI {fmt(20 * bet)}, MINEUR {fmt(50 * bet)}, MAJEUR {fmt(200 * bet)}. <b>{DRAGON_TRIGGER} boules ou plus</b> lancent le <b>Hold & Spin</b> : les boules restent en place et vous avez {DRAGON_RESPINS} relances ; chaque nouvelle boule remet le compteur à {DRAGON_RESPINS}. À la fin, toutes les boules sont payées. Les 15 cases remplies : <b>GRAND jackpot</b> de {fmt(DRAGON_GRAND * bet)} en plus.</p>
-        <p class="tiny">Valeurs des boules : {DRAGON_ORBS.map(([v]) => DRAGON_JACKPOT[v] ?? `×${v}`).join(', ')}. La machine redistribue 93,4 % des mises en moyenne (calcul exact) : environ un Hold & Spin tous les 144 lancers.</p>
+        <p class="tiny"><b>Boules de feu 🔥</b> : chacune porte un montant (de {fmt(bet)} à {fmt(15 * bet)}) ou une boule spéciale : <b>BRONZE</b> {fmt(20 * bet)}, <b>ARGENT</b> {fmt(50 * bet)}, <b>OR</b> {fmt(200 * bet)}. <b>{DRAGON_TRIGGER} boules ou plus</b> lancent le <b>Hold & Spin</b> : les boules restent en place et vous avez {DRAGON_RESPINS} relances ; chaque arrivée remet le compteur à {DRAGON_RESPINS}. Pendant les relances, un <b>dragon 🐉</b> peut se poser : à la fin, il <b>double toutes les boules de sa colonne</b> (deux dragons : × 4). Les {DRAGON_CELLS} cases remplies : <b>GRAND</b> de {fmt(DRAGON_GRAND * bet)} en plus.</p>
+        <p class="tiny">Ces montants sont fixes et ne dépendent que de votre mise : les jackpots progressifs partagés sont ceux du Millionnaire d'Angers. Redistribution : 93,4 % en moyenne (lignes calculées exactement, Hold & Spin mesuré sur des millions de parties) ; un Hold & Spin tous les 150 lancers environ.</p>
       </details>
     </div>
   );
@@ -208,78 +215,180 @@ export function Bonanza({ p, bet, disabled, play, setPlaying }: MachineProps) {
 
 export function potsOf(s: GameState): Record<Pot, number> { return s.casino?.pots ?? { ...POT_SEED }; }
 
-export function JackpotBar({ s, compact }: { s: GameState; compact?: boolean }) {
+export function JackpotBar({ s }: { s: GameState }) {
   const pots = potsOf(s);
   return (
-    <div class={`jackpot-bar ${compact ? 'compact' : ''}`} aria-label="Jackpots progressifs du Millionnaire d'Angers">
+    <div class="jackpot-bar" aria-label="Jackpots progressifs du Millionnaire d'Angers">
       {[...POTS].reverse().map((k) => <div class={`jp jp-${k}`}><span>{POT_LABEL[k]}</span><b>{fmt(pots[k])}</b></div>)}
     </div>
   );
 }
 
-const SEG = 360 / WHEEL.length;
+const MEGA_DEMO = [[0, 3, 5], [1, 0, 4, 2, 6], [0, 7], [5, 4, 1, 3, 0, 2, 6], [3, 5, 0, 7], [6, 2, 1, 4, 5, 3]];
 
-function Wheel({ seg, turning }: { seg?: number; turning: boolean }) {
-  const angle = seg === undefined ? 0 : 360 * 6 - (seg * SEG + SEG / 2);
+/** Jeu des pièces : le joueur retourne les pièces une à une ; l'ordre des valeurs est fixé par le moteur. */
+function Coins({ order, picked, at, onPick }: { order: Pot[]; picked: number[] | null; at: number; onPick: (i: number) => void }) {
+  const done = !picked || picked.length >= at;
+  const shownAt = picked ?? [...Array(at).keys()];
+  const rest = [...Array(COINS).keys()].filter((i) => !shownAt.includes(i));
+  const value = (i: number): { pot?: Pot; dim?: boolean } => {
+    const k = shownAt.indexOf(i);
+    if (k >= 0) return { pot: order[k] };
+    return done ? { pot: order[at + rest.indexOf(i)], dim: true } : {};
+  };
+  const winner = coinWinner(order).pot;
+  const count = (k: Pot) => shownAt.filter((_, j) => order[j] === k).length;
   return (
-    <div class="wheel-wrap">
-      <span class="wheel-pointer" aria-hidden="true">▼</span>
-      <svg viewBox="-100 -100 200 200" class="wheel" style={{ transform: `rotate(${turning || seg !== undefined ? angle : 0}deg)`, transition: turning ? 'transform 3s cubic-bezier(0.15, 0.6, 0.1, 1)' : 'none' }} role="img" aria-label="Roue des jackpots">
-        {WHEEL.map((k, i) => {
-          const a0 = ((i * SEG - 90 - SEG / 2) * Math.PI) / 180;
-          const a1 = (((i + 1) * SEG - 90 - SEG / 2) * Math.PI) / 180;
-          const mid = ((i * SEG - 90) * Math.PI) / 180;
-          return (
-            <g>
-              <path d={`M0 0 L${96 * Math.cos(a0)} ${96 * Math.sin(a0)} A96 96 0 0 1 ${96 * Math.cos(a1)} ${96 * Math.sin(a1)} Z`} class={`wseg w-${k}`} />
-              <text x={58 * Math.cos(mid)} y={58 * Math.sin(mid)} transform={`rotate(${i * SEG - 90} ${58 * Math.cos(mid)} ${58 * Math.sin(mid)})`} class="wtxt">{POT_LABEL[k]}</text>
-            </g>
+    <div class="coins-wrap">
+      <p class="coins-help">{done ? `Trois pièces ${POT_LABEL[winner]} !` : 'Retournez les pièces : les trois premières identiques gagnent ce jackpot.'}</p>
+      <div class="coins" role="group" aria-label="Jeu des pièces">
+        {[...Array(COINS).keys()].map((i) => {
+          const v = value(i);
+          return v.pot ? (
+            <span class={`coin c-${v.pot} ${v.dim ? 'dim' : ''} ${done && !v.dim && v.pot === winner ? 'win' : ''}`}>{POT_LABEL[v.pot]}</span>
+          ) : (
+            <button class="coin back" aria-label={`Retourner la pièce ${i + 1}`} onClick={() => onPick(i)}>🪙</button>
           );
         })}
-        <circle r="16" class="whub" />
-      </svg>
+      </div>
+      {!done && <p class="coins-count tiny">{POTS.map((k) => `${POT_LABEL[k]} ${count(k)}/3`).join(' · ')}</p>}
     </div>
   );
 }
 
 export function Mega({ s, p, bet, disabled, play, setPlaying }: MachineProps) {
   const last = p?.casinoLast?.game === 'mega' ? p.casinoLast : undefined;
-  const m = last?.mega;
-  const durations = m ? [900, ...(m.wheel ? [1400, 3300] : [])] : [];
-  const { step, playing, skip } = usePlayback(last?.n, durations);
+  const m = last?.mega?.reels ? last.mega : undefined; // les coups de l'ancienne machine (5 × 3) ne s'affichent pas
+  const coins = m?.coins;
+  const at = coins ? coinWinner(coins.order).at : 0;
+  const durations = m ? [900, ...(coins ? [1600] : [])] : [];
+  const { step, playing: anim, skip } = usePlayback(last?.n, durations);
+  // Pièces retournées par le joueur (null : toutes visibles, comme à l'ouverture de l'onglet).
+  const seen = useRef(last?.n);
+  const [picked, setPicked] = useState<number[] | null>(null);
+  useEffect(() => { if (last?.n !== undefined && last.n !== seen.current) { seen.current = last.n; setPicked(coins ? [] : null); } }, [last?.n]);
+  const picking = !!coins && !anim && !!picked && picked.length < at;
+  const playing = anim || picking;
   useReportPlaying(playing, setPlaying);
-  const spinning = playing && step === 0;
+  const spinning = anim && step === 0;
+  const coinsOn = !!coins && step >= 1;
   const lb = last?.bet ?? bet;
-  const grid = m?.grid ?? [0, 2, 4, 1, 0, 3, 5, 0, 2, 3, 1, 4, 0, 5, 1];
-  const hl = m ? waysCells(m.grid, waysPay(m.grid, MEGA_TABLE).wins) : new Set<number>();
-  const wheelOn = !!m?.wheel && step >= 1;
-  const chance = megaWheelChance(bet);
-  const shown = !last ? 0 : !playing ? last.ret : lb * m!.ways;
+  const reels = m?.reels ?? MEGA_DEMO;
+  const hl = m ? megaCells(m.reels, megaPay(m.reels).wins) : new Set<number>();
+  const chance = megaBonusChance(bet);
+  const shown = !m || !last ? 0 : !playing ? last.ret : lb * m.ways;
+  const skipAll = () => { skip(); setPicked(null); };
   return (
     <div class="card col casino-game">
       <JackpotBar s={s} />
       <div class={`cabinet mega ${spinning ? 'spinning' : ''}`}>
-        <div class="cab-top"><span>🦁 Millionnaire d'Angers · 243 combinaisons</span><span class="cab-jp">roue : 1 chance sur {Math.round(1 / chance).toLocaleString('fr-FR')}</span></div>
-        {wheelOn ? (
-          <Wheel seg={step >= 2 ? m!.wheel!.seg : undefined} turning={step === 2} />
+        <div class="cab-top">
+          <span>🦁 Millionnaire · {spinning ? '…' : megaWays(reels).toLocaleString('fr-FR')} combinaisons</span>
+          <span class="cab-jp">pièces : 1 chance sur {Math.round(1 / chance).toLocaleString('fr-FR')}</span>
+        </div>
+        {coinsOn ? (
+          <Coins order={coins!.order} picked={step >= 2 ? picked : []} at={at} onPick={(i) => setPicked((x) => (x && !x.includes(i) ? [...x, i] : x))} />
         ) : (
-          <div class="vgrid g5x3" aria-label={spinning ? 'Les rouleaux tournent' : 'Grille du Millionnaire'}>
-            {grid.map((sym, i) => <span class={`vcell ${!spinning && hl.has(i) ? 'hit' : ''}`} style={spinning ? { animationDelay: `${(i % 5) * 60}ms` } : undefined}>{spinning ? MEGA_SYMS[(i * 5 + 2) % 6] : MEGA_SYMS[sym]}</span>)}
+          <div class="mgrid" aria-label={spinning ? 'Les rouleaux tournent' : 'Rouleaux du Millionnaire'}>
+            {reels.map((reel, c) => (
+              <div class="mreel" style={{ '--h': reel.length } as Record<string, number>}>
+                {reel.map((sym, r) => <span class={`vcell ${!spinning && hl.has(c * MW_MAX + r) ? 'hit' : ''}`} style={spinning ? { animationDelay: `${c * 60}ms` } : undefined}>{spinning ? MEGA_SYMS[(c * 3 + r) % MEGA_SYMS.length] : MEGA_SYMS[sym]}</span>)}
+              </div>
+            ))}
           </div>
         )}
-        {wheelOn && step === 1 && <div class="cab-banner gold">🎡 LA ROUE DES JACKPOTS ! 🎡</div>}
-        {m?.wheel && !playing && <div class="cab-banner gold">Jackpot {POT_LABEL[m.wheel.pot]} : {fmt(m.won ?? 0)}</div>}
+        {coinsOn && step === 1 && <div class="cab-banner gold">🪙 LE JEU DES PIÈCES ! 🪙</div>}
+        {coins && !playing && <div class="cab-banner gold">Jackpot {POT_LABEL[coins.pot]} : {fmt(m!.won ?? 0)}</div>}
       </div>
-      {last && !spinning && <WinMeter r={last} shown={shown} playing={playing} />}
-      <Controls playing={playing} skip={skip}><button class="primary big" disabled={disabled || playing} onClick={() => play()}>Lancer · {fmt(bet)}</button></Controls>
-      <p class="tiny">Plus la mise est forte, plus la roue des jackpots a de chances de partir : 1 % pour 1 000 € misés, 10 % pour 10 000 €. Les quatre jackpots sont <b>partagés par toute la table</b> et grossissent à chaque lancer de chacun.</p>
+      {last && m && !spinning && <WinMeter r={last} shown={shown} playing={playing} />}
+      <Controls playing={playing} skip={skipAll}>
+        <button class="primary big" disabled={disabled || playing} onClick={() => play()}>Lancer · {fmt(bet)}</button>
+        {picking && <button class="sm" onClick={() => setPicked(null)}>Tout retourner</button>}
+      </Controls>
+      <p class="tiny">Plus la mise est forte, plus le <b>jeu des pièces</b> a de chances de partir : 1 % pour 1 000 € misés, 10 % pour 10 000 €. Il fait toujours gagner l'un des quatre jackpots, <b>partagés par toute la table</b> : ils grossissent à chaque lancer de chacun au Millionnaire.</p>
       <details class="small">
         <summary>Règles et table des gains</summary>
+        <p class="tiny">6 rouleaux, chacun de <b>2 à 7 symboles</b> tirés au hasard à chaque lancer : de 64 à {MEGA_MAX_WAYS.toLocaleString('fr-FR')} combinaisons. Un symbole paie s'il apparaît sur au moins 3 rouleaux consécutifs en partant de la gauche, n'importe où sur chaque rouleau ; le gain est multiplié par le nombre de combinaisons (le produit des occurrences sur chaque rouleau).</p>
         <table class="paytable"><tbody>
-          <tr><td /><td>×3</td><td>×4</td><td>×5</td></tr>
+          <tr><td /><td>×3</td><td>×4</td><td>×5</td><td>×6</td></tr>
           {MEGA_TABLE.map((t, i) => <tr><td>{MEGA_SYMS[i]}</td>{t.map((x) => <td>{fmt(x * bet)}</td>)}</tr>)}
         </tbody></table>
-        <p class="tiny">243 combinaisons, de gauche à droite. 4 % de chaque mise alimentent les jackpots (MINI et MINEUR 0,5 % chacun, MAJEUR 1 %, MÉGA 2 %). Une fois la roue lancée : MINI {Math.round(POT_ODDS.mini * 100)} %, MINEUR {Math.round(POT_ODDS.minor * 100)} %, MAJEUR {Math.round(POT_ODDS.major * 100)} %, MÉGA {Math.round(POT_ODDS.mega * 100)} %. Un jackpot gagné repart de {fmt(POT_SEED.mini)}, {fmt(POT_SEED.minor)}, {fmt(POT_SEED.major)} et {fmt(POT_SEED.mega)}. Redistribution : 92,5 % en moyenne, jackpots compris.</p>
+        <p class="tiny"><b>Jeu des pièces</b> : 12 pièces cachées, 3 de chaque jackpot. Vous les retournez une à une ; les trois premières identiques donnent ce jackpot. Chances : MINI {Math.round(POT_ODDS.mini * 100)} %, MINEUR {Math.round(POT_ODDS.minor * 100)} %, MAJEUR {Math.round(POT_ODDS.major * 100)} %, MÉGA {Math.round(POT_ODDS.mega * 100)} %.</p>
+        <p class="tiny">4 % de chaque mise alimentent les jackpots (MINI et MINEUR 0,5 % chacun, MAJEUR 1 %, MÉGA 2 %). Un jackpot gagné repart de {fmt(POT_SEED.mini)}, {fmt(POT_SEED.minor)}, {fmt(POT_SEED.major)} et {fmt(POT_SEED.mega)}. Redistribution : 92,9 % en moyenne, jackpots compris (calcul exact).</p>
+      </details>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- démineur
+
+const MINE_CHIPS = [1, 3, 5, 10, 24];
+
+export function Mines({ p, bet, disabled, betOk, act }: { p: Player | undefined; bet: number; disabled: boolean; betOk: boolean; act: (a: Action) => void }) {
+  const [mines, setMines] = useState(() => { try { return Number(localStorage.getItem('echappee-casino-bombes')) || 3; } catch { return 3; } });
+  const pickMines = (n: number) => { const v = Math.max(MINES_MIN, Math.min(MINES_MAX, Math.round(n) || MINES_MIN)); setMines(v); try { localStorage.setItem('echappee-casino-bombes', String(v)); } catch { /* stockage indisponible */ } };
+  const g = p?.mines;
+  const last = p?.casinoLast?.game === 'mines' ? p.casinoLast : undefined;
+  const shown = g ?? last?.mines;
+  const live = !!g;
+  const nb = shown?.mines ?? mines;
+  const safe = shown?.picks.length ?? 0;
+  const mult = minesMult(nb, safe);
+  const nextMult = minesMult(nb, safe + 1);
+  const newest = shown?.picks[shown.picks.length - 1];
+  const reveal = (tile: number) => act({ type: 'casino', game: 'mines', move: 'reveal', tile });
+  const hidden = live ? [...Array(MINES_CELLS).keys()].filter((i) => !g!.picks.includes(i)) : [];
+  return (
+    <div class="card col casino-game">
+      <div class={`cabinet mines ${shown?.boom !== undefined && !live ? 'lost' : ''}`}>
+        <div class="cab-top">
+          <span>💎 Démineur · {nb} bombe{nb > 1 ? 's' : ''}</span>
+          <span class="cab-jp">{live ? (safe ? `× ${mult.toLocaleString('fr-FR')} · suivant × ${nextMult.toLocaleString('fr-FR')}` : `1er diamant : × ${nextMult.toLocaleString('fr-FR')}`) : `jusqu'à × ${MINES_CAP.toLocaleString('fr-FR')}`}</span>
+        </div>
+        <div class="mines-grid" role="group" aria-label="Grille du démineur">
+          {[...Array(MINES_CELLS).keys()].map((i) => {
+            const isPick = !!shown?.picks.includes(i);
+            if (live && !isPick) return <button class="mcell" disabled={disabled} aria-label={`Case ${i + 1}`} onClick={() => reveal(i)} />;
+            if (isPick) return <span class={`mcell gem ${i === newest && live ? 'pop' : ''}`}>💎</span>;
+            if (!shown) return <span class="mcell idle" />;
+            if (i === shown.boom) return <span class="mcell boom pop">💥</span>;
+            if (shown.bombs?.includes(i)) return <span class="mcell bomb dim">💣</span>;
+            return <span class="mcell gem dim">💎</span>;
+          })}
+        </div>
+      </div>
+      {live ? (
+        <div class="win-meter won" role="status"><span class="win-label">Gain si vous encaissez</span><b class="win-amount">{fmt(safe ? g!.bet * mult : 0)}</b><span class="tiny win-net">misé {fmt(g!.bet)} · {safe} diamant{safe > 1 ? 's' : ''} · prochain diamant : {fmt(g!.bet * nextMult)}</span></div>
+      ) : last?.mines && (
+        <div class={`win-meter ${last.ret > 0 ? 'won' : ''} ${last.ret >= last.bet * 10 ? 'big' : ''}`} role="status">
+          <span class="win-label">{last.mines.boom !== undefined ? 'Boum ! Mise perdue' : `Encaissé à × ${(last.mines.mult ?? 0).toLocaleString('fr-FR')}`}</span>
+          <b class="win-amount">{fmt(last.ret)}</b>
+          <span class="tiny win-net">misé {fmt(last.bet)} · {last.ret - last.bet >= 0 ? `+${fmt(last.ret - last.bet)}` : fmt(last.ret - last.bet)} sur ce coup</span>
+        </div>
+      )}
+      {live ? (
+        <div class="row">
+          <button class="primary big" disabled={disabled || !safe} onClick={() => act({ type: 'casino', game: 'mines', move: 'cashout' })}>{safe ? `Encaisser · ${fmt(g!.bet * mult)}` : 'Retournez une case'}</button>
+          <button disabled={disabled} onClick={() => reveal(hidden[Math.floor(Math.random() * hidden.length)])}>Case au hasard</button>
+        </div>
+      ) : (
+        <>
+          <div class="row chips" role="group" aria-label="Nombre de bombes">
+            <span class="small">Bombes :</span>
+            {MINE_CHIPS.map((n) => <button class={`sm chip ${mines === n ? 'on' : ''}`} onClick={() => pickMines(n)}>{n}</button>)}
+            <input class="w-num" type="number" min={MINES_MIN} max={MINES_MAX} value={mines} aria-label="Nombre de bombes" onInput={(e) => pickMines(+(e.target as HTMLInputElement).value)} />
+          </div>
+          <div><button class="primary big" disabled={disabled || !betOk} onClick={() => act({ type: 'casino', game: 'mines', move: 'start', bet, mines })}>Miser · {fmt(bet)} avec {mines} bombe{mines > 1 ? 's' : ''}</button></div>
+        </>
+      )}
+      <details class="small">
+        <summary>Règles et multiplicateurs</summary>
+        <p class="tiny">25 cases cachent des <b>diamants 💎</b> et des <b>bombes 💣</b> : vous choisissez combien de bombes ({MINES_MIN} à {MINES_MAX}). Chaque diamant trouvé fait monter le multiplicateur ; vous pouvez <b>encaisser</b> à tout moment après le premier. Une bombe fait perdre la mise. Plus il y a de bombes, plus chaque diamant rapporte.</p>
+        <table class="paytable"><tbody>
+          <tr><td>Diamants</td>{[1, 2, 3, 4, 5, 6].filter((k) => k <= MINES_CELLS - nb).map((k) => <td>{k}</td>)}</tr>
+          <tr><td>× ({nb} bombe{nb > 1 ? 's' : ''})</td>{[1, 2, 3, 4, 5, 6].filter((k) => k <= MINES_CELLS - nb).map((k) => <td>{minesMult(nb, k).toLocaleString('fr-FR')}</td>)}</tr>
+        </tbody></table>
+        <p class="tiny">Multiplicateur = {Math.round(MINES_RTP * 100)} % divisés par la chance d'avoir trouvé ces diamants : quelle que soit votre façon de jouer, la maison garde {Math.round((1 - MINES_RTP) * 100)} % des mises en moyenne. Gain maximal : {MINES_CAP.toLocaleString('fr-FR')} fois la mise (encaissé automatiquement), comme quand il ne reste plus de diamant à trouver.</p>
       </details>
     </div>
   );

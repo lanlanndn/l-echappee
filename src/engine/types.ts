@@ -1,7 +1,7 @@
 // Types du moteur de « L'Échappée ».
 // L'état est un objet JSON simple : il se sérialise tel quel pour le réseau et la sauvegarde.
 
-import type { BjGame, BjMove, RouletteBet } from './casino';
+import type { BjGame, BjMove, MinesGame, MinesMove, RouletteBet } from './casino';
 import type { BonanzaSpin, DragonSpin, MegaSpin, Pot } from './machines';
 
 export type Ring = 'manege' | 'large';
@@ -142,6 +142,7 @@ export interface Player {
   largeSmall?: { uid: string; id: string; name: string; cost: number; cashflow: number; icon: string }[]; // petites affaires du Grand Large
   casino?: { paid: number; earned: number; since: number }; // parts du casino : 7 % de chaque mise perdue au casino
   bj?: BjGame; // main de black jack en cours
+  mines?: MinesGame; // partie de démineur en cours
   casinoLast?: CasinoResult; // dernier coup joué au casino (pour l'affichage)
   eliminated: boolean;
   monthsPlayed: number;
@@ -155,17 +156,17 @@ export interface CasinoResult {
   game: CasinoGame;
   bet: number; // total misé (achat du bonus compris)
   ret: number; // somme rendue, mise comprise (0 = tout perdu)
-  reels?: string[]; // machine à sous
+  mines?: MinesGame; // démineur : la grille à la fin de la partie
   num?: number; // roulette : numéro sorti
   on?: RouletteBet; // roulette : mise jouée
   bj?: BjGame; // black jack : la table à la fin du coup
   dragon?: DragonSpin; // Dragon d'Or
   bonanza?: BonanzaSpin; // Avalanche Sucrée
-  mega?: MegaSpin & { won?: number }; // Millionnaire d'Angers (won : montant du jackpot remporté)
+  mega?: MegaSpin & { won?: number }; // Millionnaire d'Angers (won : montant du jackpot remporté au jeu des pièces)
 }
 
-/** Jeux du casino : la machine classique (« slots »), les trois machines vidéo, la roulette et le black jack. */
-export type CasinoGame = 'slots' | 'dragon' | 'bonanza' | 'mega' | 'roulette' | 'blackjack';
+/** Jeux du casino : le démineur, les trois machines vidéo, la roulette et le black jack. */
+export type CasinoGame = 'mines' | 'dragon' | 'bonanza' | 'mega' | 'roulette' | 'blackjack';
 
 export interface Economy {
   phase: EcoPhase;
@@ -304,7 +305,7 @@ export type Action =
   | { type: 'repay'; debtId: string; amount: number }
   | { type: 'toggle_insurance' }
   | { type: 'toggle_gli'; propertyId: string }
-  | { type: 'casino'; game: CasinoGame; bet?: number; on?: RouletteBet; move?: BjMove; buy?: boolean } // jouer au casino (libre) ; buy : achat du bonus de l'Avalanche Sucrée
+  | { type: 'casino'; game: CasinoGame; bet?: number; on?: RouletteBet; move?: BjMove | MinesMove; buy?: boolean; mines?: number; tile?: number } // jouer au casino (libre) ; buy : achat du bonus de l'Avalanche Sucrée ; mines, tile : démineur
   | { type: 'renovate'; propertyId: string } // lancer les travaux de rénovation énergétique
   | { type: 'offer_loan'; to: string; amount: number; annualRate: number; months: number }
   | { type: 'answer_offer'; offerId: string; accept: boolean }

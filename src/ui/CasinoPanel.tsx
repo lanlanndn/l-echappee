@@ -1,25 +1,25 @@
 // Onglet Casino : ouvert dès qu'un joueur a pris des parts du casino d'Angers.
-// Machines à sous (classique et trois machines vidéo, voir CasinoMachines.tsx), black jack et roulette européenne, joués avec la trésorerie du joueur, à tout moment.
+// Machines à sous (trois machines vidéo et le démineur, voir CasinoMachines.tsx), black jack et roulette européenne, joués avec la trésorerie du joueur, à tout moment.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Action, CasinoResult, GameState, Player } from '../engine/types';
 import { fmt } from '../engine/finance';
 import { casinoInvestors } from '../engine/game';
-import { Bonanza, Dragon, Mega, JackpotBar } from './CasinoMachines';
+import { Bonanza, Dragon, Mega, Mines } from './CasinoMachines';
 import {
-  BET_MIN, BET_MAX, CASINO_SHARE, REEL, SLOT_THREE, SLOT_TWO_CHERRIES, RED, rouletteLabel, rouletteMult, rouletteColor,
+  BET_MIN, BET_MAX, CASINO_SHARE, MINES_RTP, RED, rouletteLabel, rouletteMult, rouletteColor,
   handValue, cardLabel, canDouble, canSplit, isBlackjack, type BjGame, type BjHand, type RouletteBet,
 } from '../engine/casino';
 
 type Act = (a: Action) => Promise<void>;
 type Game = 'slots' | 'blackjack' | 'roulette';
 
-type Machine = 'slots' | 'dragon' | 'bonanza' | 'mega';
+type Machine = 'mines' | 'dragon' | 'bonanza' | 'mega';
 const MACHINES: [Machine, string, string, string][] = [
-  ['dragon', '🐉', 'Dragon d\'Or', 'Hold & Spin'],
+  ['dragon', '🐉', 'Dragon d\'Or', '40 lignes'],
   ['bonanza', '🍭', 'Avalanche', 'Cascades'],
   ['mega', '🦁', 'Millionnaire', 'Jackpots'],
-  ['slots', '🎰', 'Classique', '3 rouleaux'],
+  ['mines', '💎', 'Démineur', 'Diamants'],
 ];
 const GAMES: [Game, string][] = [['slots', '🎰 Machines à sous'], ['blackjack', '🃏 Black jack'], ['roulette', '🎡 Roulette']];
 const CHIPS = [10, 50, 100, 500, 1000, 5000, 10000];
@@ -32,7 +32,9 @@ export function CasinoPanel({ s, p, act }: { s: GameState; p: Player | undefined
   const pick = (g: Game) => { setGame(g); try { localStorage.setItem('echappee-casino-jeu', g); } catch { /* stockage indisponible */ } };
   const can = !!p && !p.eliminated && s.phase === 'playing' && !s.paused;
   const play = async (a: Action) => { if (busy) return; setBusy(true); try { await act(a); } finally { setBusy(false); } };
-  const [machine, setMachine] = useState<Machine>(() => { try { return (localStorage.getItem('echappee-casino-machine') as Machine) || 'dragon'; } catch { return 'dragon'; } });
+  const [machine, setMachine] = useState<Machine>(() => {
+    try { const m = localStorage.getItem('echappee-casino-machine'); return MACHINES.some(([k]) => k === m) ? (m as Machine) : 'dragon'; } catch { return 'dragon'; }
+  });
   const pickMachine = (m: Machine) => { setMachine(m); try { localStorage.setItem('echappee-casino-machine', m); } catch { /* stockage indisponible */ } };
   const [playing, setPlaying] = useState(false);
   const spinning = useSpin(p?.casinoLast);
@@ -44,7 +46,7 @@ export function CasinoPanel({ s, p, act }: { s: GameState; p: Player | undefined
       <div class="seg casino-tabs" role="tablist" aria-label="Jeux du casino">
         {GAMES.map(([g, l]) => <button role="tab" aria-selected={game === g} class={game === g ? 'on' : ''} onClick={() => pick(g)}>{l}</button>)}
       </div>
-      {p && !(game === 'blackjack' && p.bj) && <BetPicker bet={bet} setBet={setBet} cash={p.cash} />}
+      {p && !(game === 'blackjack' && p.bj) && !(game === 'slots' && machine === 'mines' && p.mines) && <BetPicker bet={bet} setBet={setBet} cash={p.cash} />}
       {!p && <p class="muted small">Vous regardez la partie en spectateur.</p>}
       {game === 'slots' && (
         <>
@@ -55,9 +57,8 @@ export function CasinoPanel({ s, p, act }: { s: GameState; p: Player | undefined
               </button>
             ))}
           </div>
-          {machine !== 'mega' && <JackpotBar s={s} compact />}
-          {machine === 'slots' && <Slots p={p} spinning={spinning} disabled={!can || !betOk || busy || spinning} onPlay={() => play({ type: 'casino', game: 'slots', bet })} bet={bet} />}
-          {machine !== 'slots' && (() => {
+          {machine === 'mines' && <Mines p={p} bet={bet} disabled={!can || busy} betOk={betOk} act={play} />}
+          {machine !== 'mines' && (() => {
             const M = machine === 'dragon' ? Dragon : machine === 'bonanza' ? Bonanza : Mega;
             return <M s={s} p={p} bet={bet} disabled={!can || !betOk || busy} setPlaying={setPlaying} play={(buy) => play({ type: 'casino', game: machine, bet, buy: buy || undefined })} />;
           })()}
@@ -65,7 +66,7 @@ export function CasinoPanel({ s, p, act }: { s: GameState; p: Player | undefined
       )}
       {game === 'roulette' && <Roulette p={p} spinning={spinning} disabled={!can || !betOk || busy || spinning} bet={bet} onPlay={(on) => play({ type: 'casino', game: 'roulette', bet, on })} />}
       {game === 'blackjack' && <Blackjack p={p} disabled={!can || busy} betOk={betOk} bet={bet} play={play} />}
-      <p class="tiny">Les règles sont celles d'un vrai casino : sur la durée, la maison gagne toujours. Avantage du casino : 6,5 à 8 % aux machines à sous, 2,7 % à la roulette, environ 0,6 % au black jack si vous jouez parfaitement (bien plus sinon). Chaque mise perdue rapporte {Math.round(CASINO_SHARE * 100)} % à chaque actionnaire du casino.</p>
+      <p class="tiny">Les règles sont celles d'un vrai casino : sur la durée, la maison gagne toujours. Avantage du casino : 6,5 à 7 % aux machines vidéo, {Math.round((1 - MINES_RTP) * 100)} % au démineur, 2,7 % à la roulette, environ 0,6 % au black jack si vous jouez parfaitement (bien plus sinon). Chaque mise perdue rapporte {Math.round(CASINO_SHARE * 100)} % à chaque actionnaire du casino.</p>
     </div>
   );
 }
@@ -130,31 +131,6 @@ function Outcome({ r }: { r: CasinoResult }) {
     <p class={`casino-outcome ${net > 0 ? 'good' : net < 0 ? 'bad' : ''}`} role="status">
       {net > 0 ? `Gagné : +${fmt(net)}` : net < 0 ? `Perdu : ${fmt(net)}` : 'Mise rendue'} <span class="tiny">(misé {fmt(r.bet)}, rendu {fmt(r.ret)})</span>
     </p>
-  );
-}
-
-// ---------------------------------------------------------------- machine à sous
-
-function Slots({ p, spinning, disabled, onPlay, bet }: { p: Player | undefined; spinning: boolean; disabled: boolean; onPlay: () => void; bet: number }) {
-  const last = p?.casinoLast?.game === 'slots' ? p.casinoLast : undefined;
-  const reels = last?.reels ?? ['7️⃣', '7️⃣', '7️⃣'];
-  return (
-    <div class="card col casino-game">
-      <div class={`reels ${spinning ? 'spinning' : ''}`} aria-label={spinning ? 'Les rouleaux tournent' : `Rouleaux : ${reels.join(' ')}`}>
-        {reels.map((r, i) => <span class="reel" style={{ animationDelay: `${i * 90}ms` }}>{spinning ? REEL[(i * 3 + 1) % REEL.length].sym : r}</span>)}
-      </div>
-      {last && !spinning && <Outcome r={last} />}
-      <div><button class="primary big" disabled={disabled} onClick={onPlay}>Lancer · {fmt(bet)}</button></div>
-      <details class="small">
-        <summary>Table des gains</summary>
-        <table class="paytable">
-          {Object.entries(SLOT_THREE).map(([sym, m]) => <tr><td>{sym} {sym} {sym}</td><td>× {m}</td></tr>)}
-          <tr><td>🍒 🍒 et un autre</td><td>× {SLOT_TWO_CHERRIES}</td></tr>
-          <tr><td>Deux symboles identiques</td><td>mise rendue</td></tr>
-        </table>
-        <p class="tiny">Gains mise comprise. La machine redistribue 92 % des mises en moyenne : sur 100 € joués, le casino en garde 8.</p>
-      </details>
-    </div>
   );
 }
 
