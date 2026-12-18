@@ -62,6 +62,26 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
   const iWait = !!s && s.phase === 'playing' && !s.paused && waitingFor(s).includes(me);
   useEffect(() => { setDockMin(!iWait); }, [iWait, s?.pending.kind]);
 
+  // « Votre tour » : bandeau bien visible au début de chaque tour du joueur, même s'il est dans la Bourse ou un autre onglet.
+  const myTurn = !!s && s.phase === 'playing' && !s.paused && s.order[s.current] === me && s.pending.kind === 'roll';
+  const turnKey = s ? `${s.month}-${s.current}` : '';
+  const [turnBanner, setTurnBanner] = useState(false);
+  useEffect(() => {
+    if (!myTurn) { setTurnBanner(false); return; }
+    setTurnBanner(true);
+    navigator.vibrate?.([120, 80, 120]);
+    const t = setTimeout(() => setTurnBanner(false), 12000);
+    return () => clearTimeout(t);
+  }, [myTurn, turnKey]);
+  // Onglet du navigateur en arrière-plan : le titre clignote jusqu'au retour du joueur.
+  useEffect(() => {
+    if (!iWait) return;
+    const base = document.title;
+    let on = false;
+    const id = setInterval(() => { if (document.hidden) { on = !on; document.title = on ? '🔔 Votre tour !' : base; } else document.title = base; }, 1000);
+    return () => { clearInterval(id); document.title = base; };
+  }, [iWait]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenu(false); if (view !== 'plateau') setView('plateau'); } };
     window.addEventListener('keydown', onKey);
@@ -202,7 +222,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
                   {view === 'chat' && <Chat msgs={session.chat} me={me} send={(t) => session.sendChat(t)} />}
                 </div>
               </section>
-              {iWait && <button class="turn-pill only-mobile" onClick={() => setView('plateau')}>À vous de jouer →</button>}
+              {iWait && !turnBanner && <button class="turn-pill" onClick={() => setView('plateau')}>À vous de jouer →</button>}
             </>
           )}
 
@@ -210,6 +230,17 @@ export function Game({ session, onLeave }: { session: Session; onLeave: () => vo
         </>
       )}
 
+      {turnBanner && s.phase === 'playing' && (
+        <div class="your-turn" role="alert">
+          <b>🎲 Votre tour !</b>
+          <span class="small">C'est à vous de lancer les dés.</span>
+          <div class="row">
+            <button class="primary" onClick={() => { setTurnBanner(false); setView('plateau'); }}>Jouer</button>
+            {view !== 'plateau' && <button class="ghost" onClick={() => setTurnBanner(false)}>Rester ici</button>}
+            {view === 'plateau' && <button class="ghost" onClick={() => setTurnBanner(false)}>OK</button>}
+          </div>
+        </div>
+      )}
       {toast && <div class="toast"><b>{toast.title}</b>{toast.text}</div>}
       {err && <div class="errbar" role="alert">{err}</div>}
       {modal === 'rules' && <Rules onClose={() => setModal(null)} />}
