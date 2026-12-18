@@ -8,8 +8,9 @@ import { casinoInvestors } from '../engine/game';
 import { Bonanza, Dragon, Mega, Mines } from './CasinoMachines';
 import {
   BET_MIN, BET_MAX, CASINO_SHARE, MINES_RTP, RED, rouletteLabel, rouletteMult, rouletteColor,
-  handValue, cardLabel, canDouble, canSplit, isBlackjack, type BjGame, type BjHand, type RouletteBet,
+  type RouletteBet,
 } from '../engine/casino';
+import { Blackjack } from './Blackjack';
 
 type Act = (a: Action) => Promise<void>;
 type Game = 'slots' | 'blackjack' | 'roulette';
@@ -177,65 +178,6 @@ function Roulette({ p, spinning, disabled, bet, onPlay }: { p: Player | undefine
         <span class="tiny">Paie {odds} contre 1</span>
       </div>
       <p class="tiny">Roulette européenne à un seul zéro : numéro plein 35 contre 1, douzaine et colonne 2 contre 1, chances simples 1 contre 1. Le zéro fait perdre les chances simples.</p>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- black jack
-
-const SUITS = ['♠', '♥', '♦', '♣'];
-
-function Card({ c, i, hidden }: { c?: number; i: number; hidden?: boolean }) {
-  if (hidden || c === undefined) return <span class="pcard back" aria-label="Carte cachée" />;
-  const suit = SUITS[(c * 7 + i * 3) % 4];
-  return <span class={`pcard ${suit === '♥' || suit === '♦' ? 'red' : ''}`}>{cardLabel(c)}<small>{suit}</small></span>;
-}
-
-const RESULT: Record<NonNullable<BjHand['result']>, string> = { blackjack: 'Black jack !', win: 'Gagné', push: 'Égalité', lose: 'Perdu', bust: 'Sauté' };
-
-function total(cards: number[]) {
-  const v = handValue(cards);
-  return v.soft && v.total < 21 ? `${v.total - 10} ou ${v.total}` : String(v.total);
-}
-
-function Table({ g, live }: { g: BjGame; live: boolean }) {
-  return (
-    <div class="bj-table">
-      <div class="col tight">
-        <span class="label">Croupier · {live ? total(g.dealer) : isBlackjack({ cards: g.dealer }) ? 'black jack' : total(g.dealer)}</span>
-        <div class="row nowrap cards">{g.dealer.map((c, i) => <Card c={c} i={i + 9} />)}{live && <Card i={0} hidden />}</div>
-      </div>
-      {g.hands.map((h, k) => (
-        <div class={`col tight bj-hand ${live && k === g.i ? 'current' : ''}`}>
-          <span class="label">{g.hands.length > 1 ? `Main ${k + 1}` : 'Vous'} · {isBlackjack(h) ? 'black jack' : total(h.cards)} · mise {fmt(h.bet)}{h.doubled ? ' (doublée)' : ''}</span>
-          <div class="row nowrap cards">{h.cards.map((c, i) => <Card c={c} i={i + k * 4} />)}</div>
-          {h.result && <span class={`small ${h.result === 'win' || h.result === 'blackjack' ? 'good' : h.result === 'push' ? '' : 'bad'}`}><b>{RESULT[h.result]}</b>{h.ret ? ` · ${fmt(h.ret)} rendus` : ''}</span>}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function Blackjack({ p, disabled, betOk, bet, play }: { p: Player | undefined; disabled: boolean; betOk: boolean; bet: number; play: (a: Action) => void }) {
-  const g = p?.bj;
-  const last = p?.casinoLast?.game === 'blackjack' ? p.casinoLast : undefined;
-  const mv = (move: 'hit' | 'stand' | 'double' | 'split') => play({ type: 'casino', game: 'blackjack', move });
-  const h = g?.hands[g.i];
-  return (
-    <div class="card col casino-game">
-      {g ? <Table g={g} live /> : last?.bj ? <Table g={last.bj} live={false} /> : <p class="small muted">Approchez-vous de la table : choisissez votre mise et demandez les cartes.</p>}
-      {!g && last && <Outcome r={last} />}
-      {g && h ? (
-        <div class="row">
-          <button class="primary" disabled={disabled} onClick={() => mv('hit')}>Tirer</button>
-          <button disabled={disabled} onClick={() => mv('stand')}>Rester</button>
-          {canDouble(g) && <button disabled={disabled || p!.cash < h.bet} onClick={() => mv('double')}>Doubler ({fmt(h.bet)})</button>}
-          {canSplit(g) && <button disabled={disabled || p!.cash < h.bet} onClick={() => mv('split')}>Séparer ({fmt(h.bet)})</button>}
-        </div>
-      ) : (
-        <div><button class="primary big" disabled={disabled || !betOk} onClick={() => play({ type: 'casino', game: 'blackjack', move: 'deal', bet })}>Distribuer · {fmt(bet)}</button></div>
-      )}
-      <p class="tiny">Approchez-vous le plus possible de 21 sans dépasser. Les figures valent 10, l'as 1 ou 11. Le croupier tire jusqu'à 17 et reste dès 17. Black jack payé 3 pour 2. Doubler : une seule carte de plus, mise doublée. Séparer : deux cartes de même valeur, une seule fois (as séparés : une carte chacun). Règle européenne : le croupier tire sa deuxième carte après vous, et s'il fait black jack il remporte toutes les mises.</p>
     </div>
   );
 }
