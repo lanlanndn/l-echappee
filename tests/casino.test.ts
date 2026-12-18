@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyAction, createGame, playerById, casinoOpen } from '../src/engine/game';
 import { next } from '../src/engine/rng';
 import {
-  slotRtp, spinSlots, rouletteMult, bjDeal, bjAdvance, bjHit, bjStand, bjDouble, bjSplit, bjSettle, bjBotMove, canDouble, canSplit,
+  minesMult, minesReveal, minesFinish, MINES_CELLS, MINES_RTP, MINES_CAP, type MinesGame, rouletteMult, bjDeal, bjAdvance, bjHit, bjStand, bjDouble, bjSplit, bjSettle, bjBotMove, canDouble, canSplit,
   type RouletteBet, CASINO_COST,
 } from '../src/engine/casino';
 import type { GameState } from '../src/engine/types';
@@ -22,15 +22,38 @@ function setup(seed = 7): GameState {
 const bot = (s: GameState) => s.players.find((p) => p.isBot)!;
 
 describe('probabilités du casino (toujours en faveur de la maison)', () => {
-  it('machine à sous : 92 % de redistribution', () => {
-    expect(slotRtp()).toBeGreaterThan(0.915);
-    expect(slotRtp()).toBeLessThan(0.925);
-    const h = { rng: 1 };
+  it('démineur : 96 % exactement, quelle que soit la façon de jouer', () => {
+    // Avec m bombes, encaisser après k diamants rend P(k diamants) × multiplicateur ≤ 96 %, à moins d'un centime près.
+    for (let m = 1; m <= 24; m++) {
+      let p = 1;
+      for (let k = 1; k <= MINES_CELLS - m; k++) {
+        p *= (MINES_CELLS - m - k + 1) / (MINES_CELLS - k + 1);
+        const x = minesMult(m, k);
+        expect(p * x).toBeLessThanOrEqual(MINES_RTP + 1e-9);
+        if (x < MINES_CAP) expect(p * (x + 0.01)).toBeGreaterThan(MINES_RTP - 1e-9);
+      }
+    }
+    expect(minesMult(1, 1)).toBe(1); // 1 bombe : le premier diamant rend juste la mise
+    expect(minesMult(24, 1)).toBe(24); // 24 bombes : 1 chance sur 25
+    expect(minesMult(3, 1)).toBe(1.09);
+    // Simulation : 3 bombes, on encaisse après 4 diamants.
+    const h = { rng: 3 };
+    const rand = () => next(h);
     let ret = 0;
-    for (let i = 0; i < 200_000; i++) ret += spinSlots(() => next(h)).mult;
-    expect(ret / 200_000).toBeGreaterThan(0.85);
-    expect(ret / 200_000).toBeLessThan(0.99);
-  });
+    const N = 60_000;
+    for (let i = 0; i < N; i++) {
+      const g: MinesGame = { bet: 1, mines: 3, picks: [] };
+      let ok = true;
+      for (let k = 0; k < 4 && ok; k++) ok = minesReveal(rand, g, [...Array(MINES_CELLS).keys()].find((t) => !g.picks.includes(t))!);
+      if (ok) ret += minesMult(3, 4);
+      minesFinish(rand, g);
+      expect(g.bombs!.length).toBe(3);
+      if (!ok) expect(g.bombs).toContain(g.boom);
+      for (const t of g.picks) expect(g.bombs).not.toContain(t);
+    }
+    expect(ret / N).toBeGreaterThan(0.93);
+    expect(ret / N).toBeLessThan(0.99);
+  }, 30_000);
 
   it('roulette européenne : chaque mise rend 36/37 en moyenne', () => {
     const bets: RouletteBet[] = [{ kind: 'number', n: 17 }, { kind: 'number', n: 0 }, { kind: 'red' }, { kind: 'black' }, { kind: 'even' }, { kind: 'odd' },
@@ -99,7 +122,7 @@ describe('casino dans la partie', () => {
   it('fermé tant que personne n\'a investi', () => {
     const s = setup();
     expect(casinoOpen(s)).toBe(false);
-    const r = applyAction(s, 'h', { type: 'casino', game: 'slots', bet: 100 });
+    const r = applyAction(s, 'h', { type: 'casino', game: 'dragon', bet: 100 });
     expect(r.error).toMatch(/pas encore construit/);
   });
 
@@ -151,11 +174,11 @@ describe('casino dans la partie', () => {
   it('mises de 10 € à 10 000 €, et jamais plus que sa trésorerie', () => {
     const s = setup();
     bot(s).casino = { paid: CASINO_COST, earned: 0, since: 0 };
-    expect(applyAction(s, 'h', { type: 'casino', game: 'slots', bet: 9 }).error).toBeTruthy();
-    expect(applyAction(s, 'h', { type: 'casino', game: 'slots', bet: 10_001 }).error).toBeTruthy();
-    expect(applyAction(s, 'h', { type: 'casino', game: 'slots', bet: 10_000 }).error).toBeUndefined();
+    expect(applyAction(s, 'h', { type: 'casino', game: 'dragon', bet: 9 }).error).toBeTruthy();
+    expect(applyAction(s, 'h', { type: 'casino', game: 'dragon', bet: 10_001 }).error).toBeTruthy();
+    expect(applyAction(s, 'h', { type: 'casino', game: 'dragon', bet: 10_000 }).error).toBeUndefined();
     playerById(s, 'h')!.cash = 50;
-    expect(applyAction(s, 'h', { type: 'casino', game: 'slots', bet: 100 }).error).toMatch(/trésorerie/);
+    expect(applyAction(s, 'h', { type: 'casino', game: 'dragon', bet: 100 }).error).toMatch(/trésorerie/);
   });
 
   it('une main de black jack se joue jusqu\'au bout', () => {
@@ -183,58 +206,62 @@ describe('casino dans la partie', () => {
 // ---------------------------------------------------------------- machines vidéo
 
 import {
-  dragonRtp, holdDistribution, spinDragon, waysPay, waysRtp, DRAGON_TABLE, DRAGON_GRAND,
-  spinBonanza, bonanzaWins, BZ_BUY, BZ_CAP, megaRtp, spinMega, megaWheelChance, POT_SEED, POT_RATE, POTS, WHEEL,
+  dragonRtp, dragonLines, holdTotal, spinDragon, DRAGON_LINES, DRAGON_CELLS, DRAGON_GRAND, DRAGON_DRAGON, DRAGON_TABLE,
+  spinBonanza, bonanzaWins, BZ_BUY, BZ_CAP, megaRtp, megaPay, megaWays, spinMega, megaBonusChance, coinOrder, coinWinner,
+  MW_MIN, MW_MAX, MW_REELS, POT_SEED, POT_RATE, POTS,
 } from '../src/engine/machines';
 
 describe('machines vidéo : probabilités (toujours en faveur de la maison)', () => {
-  it('Dragon d\'Or : 93 % de redistribution exacte, Hold & Spin environ une fois sur 144', () => {
-    const r = dragonRtp();
-    expect(r.rtp).toBeGreaterThan(0.925);
-    expect(r.rtp).toBeLessThan(0.94);
-    expect(1 / r.trigger).toBeGreaterThan(120);
+  it('Dragon d\'Or : 40 lignes distinctes, 93 % de redistribution, Hold & Spin environ une fois sur 150', () => {
+    expect(DRAGON_LINES.length).toBe(40);
+    expect(new Set(DRAGON_LINES.map((l) => l.join())).size).toBe(40);
+    for (const l of DRAGON_LINES) for (let c = 1; c < 5; c++) expect(Math.abs(l[c] - l[c - 1])).toBeLessThanOrEqual(1);
+    const h = { rng: 4 };
+    const r = dragonRtp(() => next(h), 200_000);
+    expect(r.rtp).toBeGreaterThan(0.92);
+    expect(r.rtp).toBeLessThan(0.95);
+    expect(1 / r.trigger).toBeGreaterThan(130);
     expect(1 / r.trigger).toBeLessThan(170);
-    for (let n = 6; n <= 15; n++) expect(holdDistribution(n).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
-    expect(holdDistribution(15)[15]).toBe(1);
-  });
+  }, 60_000);
 
-  it('Dragon d\'Or : la simulation confirme le calcul exact', () => {
+  it('Dragon d\'Or : la simulation des lancers confirme le calcul', () => {
     const h = { rng: 5 };
     let ret = 0;
+    let lines = 0;
     let holds = 0;
     const N = 200_000;
     for (let i = 0; i < N; i++) {
       const d = spinDragon(() => next(h));
       ret += d.mult;
+      lines += d.ways;
       if (d.hold) {
         holds++;
         const n = d.orbs.filter((v) => v > 0).length + d.hold.steps.flat().length;
-        expect(d.hold.grand).toBe(n === 15);
-        // jamais plus de 3 relances sans nouvelle boule
+        expect(d.hold.grand).toBe(n === DRAGON_CELLS);
         let empty = 0;
         for (const st of d.hold.steps) { empty = st.length ? 0 : empty + 1; expect(empty).toBeLessThanOrEqual(3); }
       }
     }
-    expect(ret / N).toBeGreaterThan(0.85);
-    expect(ret / N).toBeLessThan(1.0);
-    expect(N / holds).toBeGreaterThan(110);
+    const exact = dragonRtp(() => 0.5, 1).ways;
+    expect(lines / N).toBeGreaterThan(exact * 0.95);
+    expect(lines / N).toBeLessThan(exact * 1.05);
+    expect(ret / N).toBeGreaterThan(0.8);
+    expect(ret / N).toBeLessThan(1.05);
+    expect(N / holds).toBeGreaterThan(120);
     expect(N / holds).toBeLessThan(180);
   }, 30_000);
 
-  it('243 combinaisons : calcul exact = simulation', () => {
-    const p = [0.1, 0.15, 0.2, 0.25, 0.3];
-    const table = [[1, 2, 3], [0.5, 1, 2], [0.2, 0.5, 1], [0.1, 0.2, 0.5], [0.05, 0.1, 0.2]];
-    const h = { rng: 9 };
-    let sum = 0;
-    const N = 200_000;
-    for (let i = 0; i < N; i++) {
-      const g = Array.from({ length: 15 }, () => { let x = next(h); for (let k = 0; k < p.length; k++) { if (x < p[k]) return k; x -= p[k]; } return 4; });
-      sum += waysPay(g, table).total;
-    }
-    expect(sum / N).toBeCloseTo(waysRtp(p, table), 2);
-    // trois dragons sur les trois premiers rouleaux, deux sur le deuxième : 2 combinaisons
-    expect(waysPay([0, 1, 2, 0, 0, 3, 0, 4, 5, 1, 2, 3, 4, 5, 1], DRAGON_TABLE).total).toBeCloseTo(2 * DRAGON_TABLE[0][0], 9);
-    expect(DRAGON_GRAND).toBe(1000);
+  it('Dragon d\'Or : lignes de gauche à droite, le dragon double sa colonne', () => {
+    // la rangée du haut : trois 🐉 puis autre chose ; tout le reste en 🪙 sans ligne complète
+    const g = Array.from({ length: 20 }, (_, i) => (i % 4 === 0 ? (i < 12 ? 0 : 1) : [2, 3, 4][(i + Math.floor(i / 4)) % 3]));
+    const w = dragonLines(g);
+    const top = w.wins.find((x) => x.line === 0)!;
+    expect(top).toMatchObject({ sym: 0, k: 3, pay: DRAGON_TABLE[0][0] });
+    const held = new Array(20).fill(5);
+    expect(holdTotal(held)).toEqual({ total: 100 + DRAGON_GRAND, grand: true });
+    held[0] = DRAGON_DRAGON; // première colonne : 3 boules de 5, doublées
+    held[1] = 0;
+    expect(holdTotal(held)).toEqual({ total: 2 * 10 + 80, grand: false });
   });
 
   it('Avalanche Sucrée : environ 93 % au lancer comme à l\'achat du bonus, gain plafonné', () => {
@@ -266,18 +293,43 @@ describe('machines vidéo : probabilités (toujours en faveur de la maison)', ()
     expect(bonanzaWins('h'.repeat(12) + 'bcdefg'.repeat(3)).win).toBe(2);
   });
 
-  it('Millionnaire : 92,5 % jackpots compris, roue proportionnelle à la mise', () => {
+  it('Millionnaire : 93 % jackpots compris (exact = simulation), pièces proportionnelles à la mise', () => {
     const r = megaRtp();
-    expect(r.rtp).toBeGreaterThan(0.915);
+    expect(r.rtp).toBeGreaterThan(0.92);
     expect(r.rtp).toBeLessThan(0.935);
     expect(r.jackpots).toBeCloseTo(0.0687, 4);
-    expect(megaWheelChance(1000)).toBeCloseTo(0.01, 10);
-    expect(megaWheelChance(10_000)).toBeCloseTo(0.1, 10);
+    expect(megaBonusChance(1000)).toBeCloseTo(0.01, 10);
+    expect(megaBonusChance(10_000)).toBeCloseTo(0.1, 10);
     const h = { rng: 2 };
-    let wheels = 0;
-    for (let i = 0; i < 100_000; i++) { const m = spinMega(() => next(h), 10_000); if (m.wheel) { wheels++; expect(WHEEL[m.wheel.seg]).toBe(m.wheel.pot); } }
-    expect(wheels / 100_000).toBeGreaterThan(0.09);
-    expect(wheels / 100_000).toBeLessThan(0.11);
+    let bonus = 0;
+    let ways = 0;
+    const N = 200_000;
+    const seen = new Set<number>();
+    for (let i = 0; i < N; i++) {
+      const m = spinMega(() => next(h), 10_000);
+      ways += m.ways;
+      expect(m.reels.length).toBe(MW_REELS);
+      for (const reel of m.reels) { expect(reel.length).toBeGreaterThanOrEqual(MW_MIN); expect(reel.length).toBeLessThanOrEqual(MW_MAX); seen.add(reel.length); }
+      if (m.coins) { bonus++; expect(coinWinner(m.coins.order).pot).toBe(m.coins.pot); expect(m.coins.order.length).toBe(12); }
+    }
+    expect(seen.size).toBe(6);
+    expect(ways / N).toBeGreaterThan(r.ways * 0.93);
+    expect(ways / N).toBeLessThan(r.ways * 1.07);
+    expect(bonus / N).toBeGreaterThan(0.09);
+    expect(bonus / N).toBeLessThan(0.11);
+  }, 30_000);
+
+  it('Millionnaire : combinaisons = produit des hauteurs, jeu des pièces cohérent', () => {
+    const reels = [[0, 1], [0, 0, 2], [0, 3, 4, 5], [1, 1], [2, 2], [3, 3]];
+    expect(megaWays(reels)).toBe(2 * 3 * 4 * 2 * 2 * 2);
+    const w = megaPay(reels);
+    expect(w.wins).toEqual([expect.objectContaining({ sym: 0, k: 3, ways: 2 })]);
+    const h = { rng: 8 };
+    for (const pot of POTS) for (let i = 0; i < 50; i++) {
+      const order = coinOrder(() => next(h), pot);
+      expect(coinWinner(order).pot).toBe(pot);
+      for (const k of POTS) expect(order.filter((x) => x === k).length).toBe(3);
+    }
   });
 });
 
@@ -325,7 +377,7 @@ describe('machines vidéo dans la partie', () => {
       s = applyAction(s, 'h', { type: 'casino', game: 'mega', bet: 10_000 }).state;
       const m = playerById(s, 'h')!.casinoLast!.mega!;
       for (const k of POTS) {
-        if (m.wheel?.pot === k) {
+        if (m.coins?.pot === k) {
           expect(m.won).toBeCloseTo(before[k] + 10_000 * POT_RATE[k], 6);
           expect(s.casino!.pots![k]).toBe(POT_SEED[k]);
           won = true;
@@ -333,5 +385,56 @@ describe('machines vidéo dans la partie', () => {
       }
     }
     expect(won).toBe(true);
+  });
+});
+
+describe('démineur dans la partie', () => {
+  const open = (seed = 7) => { const s = setup(seed); bot(s).casino = { paid: CASINO_COST, earned: 0, since: 0 }; return s; };
+
+  it('miser, retourner, encaisser : la mise part au début, le gain arrive à la fin', () => {
+    let s = open();
+    expect(applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'start', bet: 100, mines: 0 }).error).toMatch(/bombes/);
+    expect(applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'start', bet: 100, mines: 25 }).error).toMatch(/bombes/);
+    expect(applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'reveal', tile: 0 }).error).toMatch(/Aucune partie/);
+    s = applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'start', bet: 100, mines: 1 }).state;
+    expect(playerById(s, 'h')!.cash).toBe(49_900);
+    expect(applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'start', bet: 100, mines: 1 }).error).toMatch(/en cours/);
+    expect(applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'cashout' }).error).toMatch(/au moins une case/);
+    // Une seule bombe : on retourne jusqu'à la trouver ou tout gagner.
+    let lost = false;
+    for (let t = 0; t < 25 && playerById(s, 'h')!.mines; t++) {
+      const r = applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'reveal', tile: t });
+      expect(r.error).toBeUndefined();
+      s = r.state;
+      if (t > 0 && playerById(s, 'h')!.mines) expect(applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'reveal', tile: t }).error).toMatch(/déjà/);
+    }
+    const p = playerById(s, 'h')!;
+    expect(p.mines).toBeUndefined();
+    const last = p.casinoLast!;
+    expect(last.game).toBe('mines');
+    lost = last.mines!.boom !== undefined;
+    if (lost) {
+      expect(last.ret).toBe(0);
+      expect(bot(s).casino!.earned).toBeCloseTo(7, 6);
+    } else expect(last.ret).toBe(100 * minesMult(1, 24));
+    expect(p.cash).toBeCloseTo(49_900 + last.ret, 6);
+  });
+
+  it('encaisser après deux diamants paie le multiplicateur affiché', () => {
+    for (let seed = 1; seed < 40; seed++) {
+      let s = open(seed);
+      s = applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'start', bet: 1000, mines: 5 }).state;
+      s = applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'reveal', tile: 12 }).state;
+      if (!playerById(s, 'h')!.mines) continue;
+      s = applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'reveal', tile: 3 }).state;
+      if (!playerById(s, 'h')!.mines) continue;
+      s = applyAction(s, 'h', { type: 'casino', game: 'mines', move: 'cashout' }).state;
+      const last = playerById(s, 'h')!.casinoLast!;
+      expect(last.ret).toBeCloseTo(1000 * minesMult(5, 2), 6);
+      expect(last.mines!.bombs!.length).toBe(5);
+      expect(last.mines!.bombs).not.toContain(12);
+      return;
+    }
+    throw new Error('aucune partie gagnante');
   });
 });

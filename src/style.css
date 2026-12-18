@@ -465,8 +465,6 @@ table.sheet tr.head td { font-weight: 700; color: var(--ink-2); font-size: 0.78r
 .jackpot-bar .jp-major { background: #b8322a; }
 .jackpot-bar .jp-minor { background: #2c6bb3; }
 .jackpot-bar .jp-mini { background: #2f8a55; }
-.jackpot-bar.compact { padding: 4px; }
-.jackpot-bar.compact .jp b { font-size: 0.76rem; }
 @keyframes jp-glow { from { box-shadow: 0 0 0 rgba(244, 200, 74, 0); } to { box-shadow: 0 0 12px rgba(244, 200, 74, 0.8); } }
 
 .cabinet { position: relative; padding: 8px; border-radius: 16px; color: #fff; overflow: hidden; }
@@ -479,7 +477,7 @@ table.sheet tr.head td { font-weight: 700; color: var(--ink-2); font-size: 0.78r
 .cab-jp { color: #ffd66b; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hold-count { letter-spacing: 0.1em; color: #ffd66b; font-size: 0.85rem; }
 .vgrid { display: grid; grid-auto-flow: column; gap: 4px; }
-.vgrid.g5x3 { grid-template-rows: repeat(3, 64px); grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.vgrid.g5x4 { grid-template-rows: repeat(4, 54px); grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .vgrid.g6x5 { grid-template-rows: repeat(5, 46px); grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; }
 .vcell { display: grid; place-items: center; border-radius: 9px; background: rgba(255, 253, 248, 0.94); color: #1f1f1f; font-size: 2rem; line-height: 1; min-width: 0;
   box-shadow: inset 0 -5px 10px rgba(0, 0, 0, 0.14); transition: transform 0.2s, box-shadow 0.2s; }
@@ -492,6 +490,44 @@ table.sheet tr.head td { font-weight: 700; color: var(--ink-2); font-size: 0.78r
 .vcell.orb b { position: relative; font-size: 0.82rem; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); white-space: nowrap; }
 .vcell.orb.jp { background: radial-gradient(circle at 50% 40%, #ffe27a, #b07b00 70%); }
 .vcell.orb.jp b { color: #2a0705; text-shadow: none; font-weight: 900; letter-spacing: 0.04em; }
+.vcell.orb.bronze { background: radial-gradient(circle at 50% 40%, #f3b27a, #8a4a1c 70%); }
+.vcell.orb.silver { background: radial-gradient(circle at 50% 40%, #ffffff, #8b95a3 70%); }
+.vcell.orb.gold { background: radial-gradient(circle at 50% 40%, #ffe27a, #b07b00 70%); box-shadow: 0 0 10px #ffd66b; }
+.vcell.doubler { position: relative; background: radial-gradient(circle at 50% 40%, #6ee7b7, #065f46 75%); color: #fff; font-size: 1.5rem; flex-direction: column; }
+.vcell.doubler { display: flex; justify-content: center; align-items: center; gap: 0; }
+.vcell.doubler b { font-size: 0.58rem; font-weight: 900; letter-spacing: 0.02em; white-space: nowrap; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+
+/* Millionnaire : 6 rouleaux de hauteur variable, et le jeu des pièces */
+.mgrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; height: 236px; }
+.mreel { display: grid; grid-template-rows: repeat(var(--h), minmax(0, 1fr)); gap: 3px; min-height: 0; }
+.mreel .vcell { font-size: calc(2.6rem / var(--h) + 0.55rem); border-radius: 7px; min-height: 0; }
+.coins-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0 2px; min-height: 236px; justify-content: center; }
+.coins-help { margin: 0; font-weight: 800; font-size: 0.85rem; text-align: center; color: #ffd66b; }
+.coins { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: min(100%, 340px); }
+.coin { display: grid; place-items: center; aspect-ratio: 1.6; border-radius: 999px; font-weight: 900; font-size: 0.72rem; letter-spacing: 0.06em; color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.35); animation: orb-pop 0.35s cubic-bezier(0.3, 1.6, 0.6, 1); min-width: 0; padding: 0; }
+.coin.back { background: radial-gradient(circle at 40% 35%, #ffe9a3, #b8860b 75%); font-size: 1.4rem; cursor: pointer; animation: none; }
+.coin.back:hover { transform: translateY(-2px); box-shadow: 0 0 10px #ffd66b; }
+.coin.c-mini { background: #2f8a55; } .coin.c-minor { background: #2c6bb3; } .coin.c-major { background: #b8322a; }
+.coin.c-mega { background: linear-gradient(180deg, #e0a91b, #9c6a00); color: #1a0f2e; }
+.coin.dim { opacity: 0.35; animation: none; }
+.coin.win { box-shadow: 0 0 0 3px #ffd66b, 0 0 14px #ffd66b; }
+.coins-count { margin: 0; color: #fff; opacity: 0.85; text-align: center; }
+
+/* Démineur */
+.cabinet.mines { background: radial-gradient(circle at 50% 0, #1d4e89, #0a1730 80%); border: 2px solid #7cc4ff; }
+.cabinet.mines.lost { background: radial-gradient(circle at 50% 0, #7a1d1d, #1c0606 80%); border-color: #ff8a7a; }
+.mines-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; max-width: 360px; margin: 0 auto; }
+.mcell { display: grid; place-items: center; aspect-ratio: 1; border-radius: 10px; font-size: 1.7rem; line-height: 1; padding: 0; min-width: 0;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18); }
+button.mcell { background: linear-gradient(180deg, #3b6fb6, #24497f); border-color: #7cc4ff; cursor: pointer; box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.25); }
+button.mcell:hover:not(:disabled) { transform: translateY(-2px); background: linear-gradient(180deg, #4b82cc, #2d5a99); }
+button.mcell:disabled { opacity: 0.6; cursor: default; }
+.mcell.gem { background: radial-gradient(circle at 50% 40%, #e0f7ff, #5fb6e6 80%); }
+.mcell.boom { background: radial-gradient(circle at 50% 40%, #ffd08a, #d23a1e 75%); }
+.mcell.bomb { background: rgba(0, 0, 0, 0.35); }
+.mcell.dim { opacity: 0.4; }
+.mcell.pop { animation: orb-pop 0.4s cubic-bezier(0.3, 1.6, 0.6, 1); }
 .vcell.pop { animation: orb-pop 0.45s cubic-bezier(0.3, 1.6, 0.6, 1); }
 @keyframes orb-pop { from { transform: scale(0.2); } to { transform: scale(1); } }
 .vcell.bomb { background: radial-gradient(circle at 40% 35%, #ffe8a3, #ff5c8a 70%); color: #3a0920; font-size: 0.9rem; }
@@ -522,7 +558,10 @@ table.sheet tr.head td { font-weight: 700; color: var(--ink-2); font-size: 0.78r
 .w-mega + .wtxt { fill: #2a0705; }
 .whub { fill: #2a0705; stroke: #f4c84a; stroke-width: 3; }
 @media (max-width: 560px) {
-  .vgrid.g5x3 { grid-template-rows: repeat(3, 54px); }
+  .vgrid.g5x4 { grid-template-rows: repeat(4, 46px); }
+  .mgrid { height: 200px; gap: 3px; }
+  .coins-wrap { min-height: 200px; }
+  .mcell { font-size: 1.35rem; border-radius: 8px; }
   .vgrid.g6x5 { grid-template-rows: repeat(5, 40px); }
   .vcell { font-size: 1.6rem; }
   .g6x5 .vcell { font-size: 1.25rem; }
@@ -532,7 +571,7 @@ table.sheet tr.head td { font-weight: 700; color: var(--ink-2); font-size: 0.78r
   .cab-banner { font-size: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cabinet.spinning .vcell, .vcell.hit, .jackpot-bar .jp-mega { animation: none; }
+  .cabinet.spinning .vcell, .vcell.hit, .jackpot-bar .jp-mega, .coin, .mcell.pop { animation: none; }
 }
 
 

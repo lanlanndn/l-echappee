@@ -12,7 +12,7 @@ import type { DealCard, Effect } from './data/cards';
 import { instrument } from './data/instruments';
 import { WORKS, canRenovate, worksQuote, rollDpe } from './renovation';
 import {
-  CASINO_COST, CASINO_SHARE, BET_MIN, BET_MAX, spinSlots, spinRoulette, rouletteMult, validRouletteBet,
+  CASINO_COST, CASINO_SHARE, BET_MIN, BET_MAX, MINES_MIN, MINES_MAX, MINES_CELLS, minesMult, minesDone, minesReveal, minesFinish, spinRoulette, rouletteMult, validRouletteBet,
   bjDeal, bjAdvance, bjHit, bjStand, bjDouble, bjSplit, bjSettle, bjBotMove, canDouble, canSplit,
 } from './casino';
 import type { RouletteBet } from './casino';
@@ -1090,7 +1090,7 @@ function checkBet(p: Player, bet: number | undefined): number {
 }
 
 const casinoName = {
-  slots: 'à la machine à sous', dragon: 'au Dragon d\'Or', bonanza: 'à l\'Avalanche Sucrée', mega: 'au Millionnaire d\'Angers', roulette: 'à la roulette', blackjack: 'au black jack',
+  mines: 'au démineur', dragon: 'au Dragon d\'Or', bonanza: 'à l\'Avalanche Sucrée', mega: 'au Millionnaire d\'Angers', roulette: 'à la roulette', blackjack: 'au black jack',
 } as const;
 
 /** Jackpots partagés du Millionnaire d'Angers (créés à leur montant de départ). */
@@ -1119,7 +1119,7 @@ function settleCasino(s: GameState, p: Player, game: keyof typeof casinoName, st
   const net = ret - stake;
   if (net >= 2000) {
     log(s, `🎰 ${p.name} gagne ${fmt(net)} ${casinoName[game]} (mise ${fmt(stake)}).`, p.id, 'good');
-    const announced = extra.dragon?.hold?.grand || extra.mega?.wheel?.pot === 'major' || extra.mega?.wheel?.pot === 'mega'; // déjà annoncé par la machine
+    const announced = extra.dragon?.hold?.grand || extra.mega?.coins?.pot === 'major' || extra.mega?.coins?.pot === 'mega'; // déjà annoncé par la machine
     if (net >= 10000 && !announced) toast(s, 'Jackpot au casino !', `${p.name} gagne ${fmt(net)} ${casinoName[game]}.`, p.id);
   } else if (net <= -2000) log(s, `🎰 ${p.name} perd ${fmt(-net)} ${casinoName[game]}.`, p.id, 'bad');
   if (net !== 0) bumpStat(p, `Casino (${casinoName[game]})`, net);
@@ -1128,13 +1128,7 @@ function settleCasino(s: GameState, p: Player, game: keyof typeof casinoName, st
 function playCasino(s: GameState, p: Player, a: Extract<Action, { type: 'casino' }>) {
   if (!casinoOpen(s)) fail('Le casino n\'est pas encore construit : il faut qu\'un joueur y investisse.');
   const rand = () => next(s);
-  if (a.game === 'slots') {
-    const bet = checkBet(p, a.bet);
-    p.cash -= bet;
-    const r = spinSlots(rand);
-    const ret = bet * r.mult;
-    return settleCasino(s, p, 'slots', bet, ret, ret === 0 ? bet : 0, { reels: r.reels });
-  }
+  if (a.game === 'mines') return playMines(s, p, a, rand);
   if (a.game === 'dragon') {
     const bet = checkBet(p, a.bet);
     p.cash -= bet;
@@ -1162,8 +1156,8 @@ function playCasino(s: GameState, p: Player, a: Extract<Action, { type: 'casino'
     for (const k of POTS) pots[k] = cents(pots[k] + bet * POT_RATE[k]);
     const m = spinMega(rand, bet);
     let won = 0;
-    if (m.wheel) {
-      const k = m.wheel.pot;
+    if (m.coins) {
+      const k = m.coins.pot;
       won = pots[k];
       pots[k] = POT_SEED[k];
       log(s, `🦁 ${p.name} décroche le jackpot ${POT_LABEL[k]} du Millionnaire d'Angers : ${fmt(won)} !`, p.id, 'good');
@@ -1213,12 +1207,55 @@ function playCasino(s: GameState, p: Player, a: Extract<Action, { type: 'casino'
   }
 }
 
+/** Démineur : la mise part au début, chaque diamant fait monter le gain, une bombe fait tout perdre. */
+function playMines(s: GameState, p: Player, a: Extract<Action, { type: 'casino' }>, rand: () => number) {
+  const move = a.move ?? 'start';
+  if (move === 'start') {
+    if (p.mines) fail('Finissez d\'abord la partie en cours.');
+    const mines = a.mines;
+    if (typeof mines !== 'number' || !Number.isInteger(mines) || mines < MINES_MIN || mines > MINES_MAX) fail(`Choisissez entre ${MINES_MIN} et ${MINES_MAX} bombes.`);
+    const bet = checkBet(p, a.bet);
+    p.cash -= bet;
+    p.mines = { bet, mines: mines!, picks: [] };
+    return;
+  }
+  const g = p.mines ?? fail('Aucune partie en cours : misez d\'abord.');
+  if (move === 'reveal') {
+    const t = a.tile;
+    if (typeof t !== 'number' || !Number.isInteger(t) || t < 0 || t >= MINES_CELLS) fail('Case inconnue.');
+    if (g.picks.includes(t!)) fail('Cette case est déjà retournée.');
+    if (!minesReveal(rand, g, t!)) {
+      minesFinish(rand, g);
+      delete p.mines;
+      return settleCasino(s, p, 'mines', g.bet, 0, g.bet, { mines: g });
+    }
+    if (!minesDone(g)) return;
+  } else if (move !== 'cashout') fail('Coup inconnu.');
+  if (!g.picks.length) fail('Retournez au moins une case avant d\'encaisser.');
+  minesFinish(rand, g);
+  delete p.mines;
+  const ret = g.bet * minesMult(g.mines, g.picks.length);
+  settleCasino(s, p, 'mines', g.bet, ret, Math.max(0, g.bet - ret), { mines: g });
+}
+
 /** Un robot fait parfois une petite partie au casino (une fin de tour sur quatre), avec 0,5 à 1,5 % de sa trésorerie. */
 function botCasino(s: GameState, p: Player, tryRun: (a: Action) => boolean) {
   if (!casinoOpen(s) || p.cash < 3000 || next(s) > 0.25) return;
   const bet = Math.max(BET_MIN, Math.min(BET_MAX, Math.round((p.cash * (0.005 + next(s) * 0.01)) / 10) * 10));
   const r = next(s);
-  if (r < 0.35) { tryRun({ type: 'casino', game: (['slots', 'dragon', 'bonanza', 'mega'] as const)[Math.floor(next(s) * 4)], bet }); return; }
+  if (r < 0.35) {
+    const game = (['mines', 'dragon', 'bonanza', 'mega'] as const)[Math.floor(next(s) * 4)];
+    if (game !== 'mines') { tryRun({ type: 'casino', game, bet }); return; }
+    // Démineur : 3 bombes, 1 à 4 diamants puis on encaisse.
+    if (!tryRun({ type: 'casino', game, move: 'start', bet, mines: 3 })) return;
+    const want = 1 + Math.floor(next(s) * 4);
+    while (p.mines && p.mines.picks.length < want) {
+      const hidden = [...Array(MINES_CELLS).keys()].filter((i) => !p.mines!.picks.includes(i));
+      if (!tryRun({ type: 'casino', game, move: 'reveal', tile: hidden[Math.floor(next(s) * hidden.length)] })) break;
+    }
+    if (p.mines) tryRun({ type: 'casino', game, move: 'cashout' });
+    return;
+  }
   if (r < 0.7) {
     const on: RouletteBet = next(s) < 0.8 ? { kind: next(s) < 0.5 ? 'red' : 'black' } : { kind: 'number', n: Math.floor(next(s) * 37) };
     tryRun({ type: 'casino', game: 'roulette', bet, on });

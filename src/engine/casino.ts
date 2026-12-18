@@ -1,11 +1,12 @@
-// Casino d'Angers : machine à sous, roulette européenne et black jack.
+// Casino d'Angers : démineur, roulette européenne et black jack (les machines vidéo sont dans machines.ts).
 // Règles et probabilités réelles : l'avantage reste toujours au casino.
 //  - Roulette européenne (un seul zéro) : avantage de 2,7 % sur toutes les mises.
 //  - Black jack : sabot « infini » (équivalent à beaucoup de jeux), le croupier reste sur 17, black jack payé 3 pour 2,
 //    double sur deux cartes (et après séparation), une seule séparation, as séparés : une carte chacun.
 //    Règle européenne : le croupier ne tire sa deuxième carte qu'après les joueurs, et son black jack
 //    emporte toutes les mises (doublées et séparées comprises). Avantage ≈ 0,6 % avec la stratégie de base.
-//  - Machine à sous : 3 rouleaux, taux de redistribution de 92 % (calculé exactement dans les tests).
+//  - Démineur : 25 cases, de 1 à 24 bombes ; chaque diamant fait monter le multiplicateur, on encaisse quand on veut.
+//    Redistribution de 96 % exactement, quelle que soit la stratégie.
 
 export const CASINO_COST = 10_000; // prix d'une part du casino (carte petite affaire)
 export const CASINO_SHARE = 0.07; // part de chaque mise perdue reversée à chaque investisseur
@@ -14,53 +15,55 @@ export const BET_MAX = 10_000;
 
 export type Rand = () => number;
 
-// ---------------------------------------------------------------- machine à sous
+// ---------------------------------------------------------------- démineur (diamants et bombes)
 
-/** Symboles d'un rouleau et leur fréquence (les trois rouleaux sont identiques). */
-export const REEL: { sym: string; w: number; name: string }[] = [
-  { sym: '🍒', w: 6, name: 'cerise' },
-  { sym: '🍋', w: 7, name: 'citron' },
-  { sym: '🍊', w: 6, name: 'orange' },
-  { sym: '🔔', w: 5, name: 'cloche' },
-  { sym: '⭐', w: 4, name: 'étoile' },
-  { sym: '7️⃣', w: 2, name: 'sept' },
-  { sym: '💎', w: 1, name: 'diamant' },
-];
-const REEL_TOTAL = REEL.reduce((a, r) => a + r.w, 0);
+export const MINES_CELLS = 25; // grille de 5 × 5
+export const MINES_MIN = 1;
+export const MINES_MAX = 24;
+export const MINES_RTP = 0.96; // avantage du casino : 4 %, quelle que soit la façon de jouer
+export const MINES_CAP = 5000; // gain maximal, en fois la mise
 
-/** Gain (en nombre de fois la mise, mise comprise) pour trois symboles identiques. */
-export const SLOT_THREE: Record<string, number> = { '💎': 500, '7️⃣': 100, '⭐': 30, '🔔': 18, '🍊': 10, '🍋': 8, '🍒': 8 };
-/** Deux cerises (sans la troisième) : 2 fois la mise. Une paire de n'importe quel autre symbole : mise rendue. */
-export const SLOT_TWO_CHERRIES = 2;
-export const SLOT_PAIR = 1;
+export type MinesMove = 'start' | 'reveal' | 'cashout';
 
-function reelStop(rand: Rand): string {
-  let x = rand() * REEL_TOTAL;
-  for (const r of REEL) { if (x < r.w) return r.sym; x -= r.w; }
-  return REEL[REEL.length - 1].sym;
+/**
+ * Partie de démineur en cours. Les bombes ne sont pas placées à l'avance : chaque case retournée cache une bombe avec
+ * la probabilité bombes / cases encore cachées, ce qui revient exactement au même qu'un placement au départ et ne laisse
+ * aucune information secrète dans l'état envoyé aux invités. À la fin, les autres bombes sont posées pour l'affichage.
+ */
+export interface MinesGame {
+  bet: number;
+  mines: number;
+  picks: number[]; // diamants trouvés, dans l'ordre
+  boom?: number; // case de la bombe qui a fait perdre
+  bombs?: number[]; // fin de partie : où étaient les bombes
+  mult?: number; // fin de partie : multiplicateur encaissé (0 si perdu)
 }
 
-/** Gain d'une combinaison, en nombre de fois la mise (0 = mise perdue). */
-export function slotMult(reels: string[]): number {
-  const [a, b, c] = reels;
-  if (a === b && b === c) return SLOT_THREE[a];
-  if (reels.filter((x) => x === '🍒').length === 2) return SLOT_TWO_CHERRIES;
-  if (a === b || b === c || a === c) return SLOT_PAIR;
-  return 0;
+/** Multiplicateur après `safe` diamants avec `mines` bombes : 96 % divisés par la chance d'en arriver là, arrondi au centime inférieur. */
+export function minesMult(mines: number, safe: number): number {
+  if (safe <= 0) return 1;
+  let p = 1;
+  for (let i = 0; i < safe; i++) p *= (MINES_CELLS - mines - i) / (MINES_CELLS - i);
+  return Math.min(MINES_CAP, Math.floor((MINES_RTP / p) * 100 + 1e-9) / 100);
 }
 
-export function spinSlots(rand: Rand) {
-  const reels = [reelStop(rand), reelStop(rand), reelStop(rand)];
-  return { reels, mult: slotMult(reels) };
+/** La partie s'arrête d'elle-même : plus aucun diamant à trouver, ou gain maximal atteint. */
+export const minesDone = (g: MinesGame) => g.picks.length >= MINES_CELLS - g.mines || minesMult(g.mines, g.picks.length) >= MINES_CAP;
+
+/** Retourne une case : vrai si c'est un diamant. */
+export function minesReveal(rand: Rand, g: MinesGame, tile: number): boolean {
+  if (rand() < g.mines / (MINES_CELLS - g.picks.length)) { g.boom = tile; return false; }
+  g.picks.push(tile);
+  return true;
 }
 
-/** Taux de redistribution exact de la machine (≈ 0,92). */
-export function slotRtp(): number {
-  let rtp = 0;
-  for (const a of REEL) for (const b of REEL) for (const c of REEL) {
-    rtp += ((a.w * b.w * c.w) / REEL_TOTAL ** 3) * slotMult([a.sym, b.sym, c.sym]);
-  }
-  return rtp;
+/** Fin de partie : pose les bombes restantes au hasard parmi les cases cachées, pour les montrer. */
+export function minesFinish(rand: Rand, g: MinesGame) {
+  const hidden = [...Array(MINES_CELLS).keys()].filter((i) => !g.picks.includes(i) && i !== g.boom);
+  const bombs = g.boom === undefined ? [] : [g.boom];
+  while (bombs.length < g.mines && hidden.length) bombs.push(hidden.splice(Math.floor(rand() * hidden.length), 1)[0]);
+  g.bombs = bombs.sort((x, y) => x - y);
+  g.mult = g.boom === undefined ? minesMult(g.mines, g.picks.length) : 0;
 }
 
 // ---------------------------------------------------------------- roulette européenne
